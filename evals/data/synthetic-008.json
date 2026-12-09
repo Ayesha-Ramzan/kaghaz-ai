@@ -1,0 +1,26 @@
+{
+  "id": "synthetic-008",
+  "doc_type": "electricity_bill",
+  "synthetic": true,
+  "image": "synthetic-008.png",
+  "fields": {
+    "company": "IESCO",
+    "reference_number": "00 00000 0000007",
+    "consumer_number": "TEST-000007",
+    "billing_month": "2026-08",
+    "issue_date": "2026-08-10",
+    "due_date": "2026-08-25",
+    "units": "234",
+    "previous_reading": "52750",
+    "present_reading": "52984",
+    "energy_charges": "8267.22",
+    "fpa": "173.16",
+    "gst": "1488.10",
+    "electricity_duty": "124.01",
+    "tv_fee": "35.00",
+    "meter_rent": null,
+    "arrears": null,
+    "amount_within_due_date": "10087.49",
+    "amount_after_due_date": "11096.24"
+  }
+}

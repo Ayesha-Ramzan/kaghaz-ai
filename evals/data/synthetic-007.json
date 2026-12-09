@@ -1,0 +1,26 @@
+{
+  "id": "synthetic-007",
+  "doc_type": "electricity_bill",
+  "synthetic": true,
+  "image": "synthetic-007.png",
+  "fields": {
+    "company": "K-Electric",
+    "reference_number": null,
+    "consumer_number": "TEST-000006",
+    "billing_month": "2026-07",
+    "issue_date": "2026-07-12",
+    "due_date": "2026-07-27",
+    "units": "162",
+    "previous_reading": "64574",
+    "present_reading": "64736",
+    "energy_charges": "6092.82",
+    "fpa": "296.46",
+    "gst": "1096.71",
+    "electricity_duty": "91.39",
+    "tv_fee": "35.00",
+    "meter_rent": "25.00",
+    "arrears": null,
+    "amount_within_due_date": "7637.38",
+    "amount_after_due_date": "8401.12"
+  }
+}
