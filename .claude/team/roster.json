@@ -38,7 +38,7 @@
       "branch": "agent/api",
       "persona": ".claude/team/personas/api.md",
       "label": "agent:api",
-      "summary": "FastAPI backend, Paperless-ngx client and sync, database, reminders scheduler and Telegram/email delivery, auth",
+      "summary": "FastAPI backend, Paperless-ngx client and sync, database, reminders scheduler and Discord/email delivery, auth",
       "owns": [
         "kaghaz/api/",
         "kaghaz/paperless/",
