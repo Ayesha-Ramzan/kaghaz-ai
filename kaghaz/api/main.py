@@ -1,0 +1,193 @@
+"""FastAPI app. Run: `uvicorn --factory kaghaz.api.main:create_app`."""
+
+import asyncio
+import logging
+import secrets
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    UploadFile,
+)
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, field_validator
+from sqlalchemy import select
+
+from kaghaz.config import Settings, get_settings
+from kaghaz.db import Document, DocumentStatus, make_sessionmaker
+from kaghaz.paperless import (
+    PaperlessClient,
+    PaperlessError,
+    PaperlessTaskFailed,
+    PaperlessTaskTimeout,
+)
+
+log = logging.getLogger(__name__)
+
+# Decided by the file's first bytes; the client's name and Content-Type are not trusted.
+FILE_TYPES = (
+    (b"%PDF-", "pdf", "application/pdf"),
+    (b"\xff\xd8\xff", "jpg", "image/jpeg"),
+    (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
+)
+# Room for multipart boundaries and headers around the file itself.
+MULTIPART_OVERHEAD = 64 * 1024
+
+
+class DocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    paperless_id: int | None
+    type: str | None
+    status: DocumentStatus
+    error: str | None
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def as_utc(cls, value: datetime) -> datetime:
+        # SQLite drops the timezone; we only ever store UTC.
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+bearer = HTTPBearer(auto_error=False)
+
+
+def require_token(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> None:
+    expected = request.app.state.settings.kaghaz_api_token.get_secret_value()
+    if not expected:
+        raise HTTPException(503, "API token is not configured")
+    if credentials is None or not secrets.compare_digest(
+        credentials.credentials.encode(), expected.encode()
+    ):
+        raise HTTPException(401, "Invalid or missing token", {"WWW-Authenticate": "Bearer"})
+
+
+async def finish_ingest(app: FastAPI, document_id: int) -> None:
+    """Wait for Paperless to consume the upload and record the outcome."""
+    settings: Settings = app.state.settings
+    with app.state.sessions() as session:
+        task_id = session.get_one(Document, document_id).paperless_task_id
+
+    doc_id, error = None, None
+    try:
+        doc_id = await app.state.paperless.wait_task(
+            task_id,
+            timeout=settings.ocr_timeout_seconds,
+            interval=settings.ocr_poll_seconds,
+        )
+    except PaperlessTaskTimeout:
+        error = "ocr_timeout"
+    except PaperlessTaskFailed as exc:
+        error = "duplicate" if exc.duplicate_of else "ocr_failed"
+    except PaperlessError:
+        error = "paperless_error"
+    except Exception as exc:  # noqa: BLE001 - a document must never stay "processing"
+        # Only the class name: a parsing error message can quote document text.
+        log.error("ingest of document %s crashed: %s", document_id, type(exc).__name__)
+        error = "internal_error"
+
+    with app.state.sessions.begin() as session:
+        document = session.get_one(Document, document_id)
+        document.paperless_id = doc_id
+        document.error = error
+        document.status = DocumentStatus.FAILED if error else DocumentStatus.READY
+    log.info("document %s ingest finished: %s", document_id, error or "ready")
+
+
+router = APIRouter(dependencies=[Depends(require_token)])
+
+
+@router.post("/documents", status_code=202, response_model=DocumentOut)
+async def create_document(file: UploadFile, request: Request, background: BackgroundTasks):
+    limit = request.app.state.settings.max_upload_bytes
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(413, "File is too large")
+    for magic, extension, content_type in FILE_TYPES:
+        if content.startswith(magic):
+            break
+    else:
+        raise HTTPException(415, "Only PDF, JPG and PNG files are accepted")
+
+    try:
+        # A fixed name: user file names often contain names or account numbers.
+        task_id = await request.app.state.paperless.upload(
+            content, f"document.{extension}", content_type
+        )
+    except PaperlessError as exc:
+        log.warning("upload to Paperless failed: %s", exc)
+        raise HTTPException(502, "Document storage is unavailable") from exc
+
+    with request.app.state.sessions.begin() as session:
+        document = Document(paperless_task_id=task_id)
+        session.add(document)
+    background.add_task(finish_ingest, request.app, document.id)
+    return document
+
+
+@router.get("/documents/{document_id}", response_model=DocumentOut)
+def get_document(document_id: int, request: Request):
+    with request.app.state.sessions() as session:
+        document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(404, "Document not found")
+    return document
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings: Settings = app.state.settings
+    app.state.sessions = make_sessionmaker(settings.database_url)
+    app.state.paperless = PaperlessClient(
+        settings.paperless_url, settings.paperless_token.get_secret_value()
+    )
+    # Uploads that were still being processed when the server stopped.
+    with app.state.sessions() as session:
+        pending = session.scalars(
+            select(Document.id).where(Document.status == DocumentStatus.PROCESSING)
+        ).all()
+    resumed = [asyncio.create_task(finish_ingest(app, document_id)) for document_id in pending]
+    try:
+        yield
+    finally:
+        for task in resumed:
+            task.cancel()
+        await asyncio.gather(*resumed, return_exceptions=True)
+        await app.state.paperless.aclose()
+        app.state.sessions.kw["bind"].dispose()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    app = FastAPI(title="Kaghaz AI", lifespan=lifespan)
+    app.state.settings = settings or get_settings()
+
+    @app.middleware("http")
+    async def limit_body(request: Request, call_next):
+        # Checked before parsing, so a huge body is never spooled to disk.
+        if request.method == "POST":
+            length = request.headers.get("content-length", "")
+            if not length.isdigit():
+                return JSONResponse({"detail": "Content-Length required"}, 411)
+            if int(length) > app.state.settings.max_upload_bytes + MULTIPART_OVERHEAD:
+                return JSONResponse({"detail": "File is too large"}, 413)
+        return await call_next(request)
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    app.include_router(router)
+    return app
