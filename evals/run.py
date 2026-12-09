@@ -1,8 +1,9 @@
 """Score a predictor against the dataset and print the report.
 
-    python -m evals.run --stub
+    python -m evals.run --stub          # harness check, no key needed
+    python -m evals.run --live          # real extraction; results cached in evals/.cache/
 
-Reports hold document ids, field names and error kinds, never values.
+Reports hold document ids, field names, check codes and counts, never values.
 """
 
 import argparse
@@ -11,8 +12,29 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from evals.labels import DATA_DIR, FIELD_NAMES, FIELD_TYPES, Label, load_labels
+import anthropic
+
+from evals.labels import (
+    DATA_DIR,
+    FIELD_NAMES,
+    FIELD_TYPES,
+    Label,
+    check_dataset,
+    load_labels,
+)
+from evals.live import (
+    CACHE_DIR,
+    RAW_DIR,
+    Extractor,
+    LiveResult,
+    api_key,
+    resolve_model,
+    run_live,
+    summarize_checks,
+    uncached,
+)
 from evals.score import Report, score
+from kaghaz.extract import extract_document
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -77,17 +99,91 @@ def format_report(report: Report, *, predictor: str, commit: str, synthetic: int
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
+def format_live_section(labels: Sequence[Label], live: LiveResult) -> str:
+    """Checks and failures: ids, codes and counts only."""
+    counts, alarms = summarize_checks(labels, live.findings)
+    lines = [
+        "",
+        f"LLM calls: {live.calls}, cache hits: {live.cache_hits}",
+        f"Failed documents, scored as not extracted ({len(live.failed)}):",
+    ]
+    lines += [f"  {doc}  {kind}" for doc, kind in live.failed.items()] or ["  none"]
+    lines += ["", f"Checks, documents per status ({len(live.findings)} documents checked):"]
+    lines.append(f"  {'code':<20}{'ok':>6}{'flagged':>9}{'unsure':>8}")
+    lines += [
+        f"  {code:<20}{row['ok']:>6}{row['flagged']:>9}{row['unsure']:>8}"
+        for code, row in sorted(counts.items())
+    ] or ["  none"]
+    lines += ["", f"False alarms: flagged where the labelled charges add up ({len(alarms)}):"]
+    lines += [f"  {doc}  {code}" for doc, code in alarms] or ["  none"]
+    return "\n".join(lines)
+
+
+def _default_extractor(key: str, model: str) -> Extractor:
+    client = anthropic.Anthropic(api_key=key)
+    return lambda image, ocr: extract_document(image, "image/png", ocr, client=client, model=model)
+
+
+def run_live_report(args: argparse.Namespace, extractor: Extractor | None, cache_dir: Path) -> int:
+    labels = load_labels(args.data)
+    if not labels:
+        print("no labels found", file=sys.stderr)
+        return 1
+    # Images go to the LLM provider: refuse any that is not synthetic or redacted.
+    if problems := check_dataset(args.data):
+        print("refused: the dataset is not safe to send:", *problems, sep="\n  ", file=sys.stderr)
+        return 1
+    model = resolve_model(args.model)
+    ocr_dirs = (args.data, RAW_DIR)
+    if extractor is None:
+        pending = labels if args.refresh else uncached(labels, args.data, ocr_dirs, model, cache_dir)
+        key = api_key()
+        if pending and not key:
+            print(
+                f"--live needs {len(pending)} LLM call(s) but no API key is configured: "
+                "set ANTHROPIC_API_KEY (or anthropic_api_key in .env).",
+                file=sys.stderr,
+            )
+            return 2
+        extractor = _default_extractor(key or "", model)
+    live = run_live(
+        labels,
+        args.data,
+        extractor=extractor,
+        model=model,
+        cache_dir=cache_dir,
+        ocr_dirs=ocr_dirs,
+        refresh=args.refresh,
+    )
+    report = score(labels, live.predictions)
+    synthetic = sum(label.synthetic for label in labels)
+    text = format_report(
+        report, predictor=f"live, model {model}", commit=commit_id(), synthetic=synthetic
+    )
+    print(text + "\n" + format_live_section(labels, live))
+    return 0
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    extractor: Extractor | None = None,
+    cache_dir: Path = CACHE_DIR,
+) -> int:
+    """`extractor` and `cache_dir` are for tests, which must not use the network."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--stub", action="store_true", help="score the built-in stub")
-    mode.add_argument("--live", action="store_true", help="reserved")
+    mode.add_argument("--live", action="store_true", help="run the real extraction (needs a key)")
+    parser.add_argument("--refresh", action="store_true", help="ignore cached LLM results")
+    parser.add_argument("--model", help="model id (default: KAGHAZ_MODEL, then the project default)")
     parser.add_argument("--data", type=Path, default=DATA_DIR)
     args = parser.parse_args(argv)
 
     if args.live:
-        print("--live is not implemented yet", file=sys.stderr)
-        return 2
+        return run_live_report(args, extractor, cache_dir)
+    if args.refresh or args.model:
+        parser.error("--refresh and --model only apply to --live")
     labels = load_labels(args.data)
     if not labels:
         print("no labels found", file=sys.stderr)
