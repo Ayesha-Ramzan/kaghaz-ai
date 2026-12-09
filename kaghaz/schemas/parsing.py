@@ -61,18 +61,26 @@ def parse_quantity(raw: object) -> Decimal:
     return Decimal(raw.strip().replace(",", ""))
 
 
+def _plausible(value: date) -> date:
+    # "0026" parses as a year and would break reminders.
+    if not 2000 <= value.year <= 2100:
+        raise ValueError("implausible year")
+    return value
+
+
 def _parse_with(text: str, formats: tuple[str, ...]) -> date:
     for fmt in formats:
         try:
-            return datetime.strptime(text, fmt).date()
+            parsed = datetime.strptime(text, fmt).date()
         except ValueError:
             continue
+        return _plausible(parsed)
     raise ValueError("unrecognised date format")
 
 
 def parse_date(raw: object) -> date:
     if isinstance(raw, date):
-        return raw
+        return _plausible(raw)
     if not isinstance(raw, str):
         raise ValueError("date must be a string or date")
     text = " ".join(raw.split())
@@ -88,7 +96,7 @@ def parse_date(raw: object) -> date:
 def parse_month(raw: object) -> date:
     """A billing month, returned as the first day of that month."""
     if isinstance(raw, date):
-        return raw.replace(day=1)
+        return _plausible(raw.replace(day=1))
     if not isinstance(raw, str):
         raise ValueError("month must be a string or date")
     text = " ".join(re.sub(r"[-./,']", " ", raw).split())

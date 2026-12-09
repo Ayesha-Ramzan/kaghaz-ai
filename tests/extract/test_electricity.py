@@ -47,6 +47,13 @@ def test_missing_field_keeps_the_reason(wire):
         {"quote": "GST 1,800.75"},
         {"quote": "GST 1,800 CR"},  # sign dropped
         {"quote": "GST -1,800"},
+        {"quote": "GST - 1,800"},
+        {"quote": "GST -Rs.1,800"},
+        {"quote": "GST (1,800)"},
+        {"quote": "GST CR 1,800"},
+        {"quote": "GST 1,800/- CR"},
+        {"quote": "GST 1,800 (CR)"},
+        {"quote": "GST \u22121,800"},
     ],
 )
 def test_unsupported_value_is_not_trusted(wire, change):
@@ -54,6 +61,17 @@ def test_unsupported_value_is_not_trusted(wire, change):
     bill = run(wire)
     assert bill.gst.value is None
     assert bill.gst.missing_reason
+
+
+@pytest.mark.parametrize(("value", "quote"), [("1", "Units 1 234"), ("12", "on 12/12/2026")])
+def test_partial_number_is_not_supported(wire, value, quote):
+    wire["units"].update(value=value, quote=quote)
+    assert run(wire).units.value is None
+
+
+def test_adjacent_columns_still_support_a_value(wire):
+    wire["present_reading"].update(quote="readings 1,000 1,250")
+    assert run(wire).present_reading.value == Decimal("1250")
 
 
 def test_unparseable_value_costs_only_that_field(wire):

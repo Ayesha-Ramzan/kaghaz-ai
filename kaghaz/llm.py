@@ -76,6 +76,14 @@ def _content(images: Sequence[bytes], text: str, prompt: str) -> list[dict]:
     return blocks
 
 
+def _safe_path(error: dict) -> str:
+    loc = error["loc"]
+    # An unexpected key is model output and could hold document content.
+    if error["type"] == "extra_forbidden":
+        loc = loc[:-1]
+    return ".".join(map(str, loc)) or "<root>"
+
+
 def extract_structured(
     images: Sequence[bytes],
     text: str,
@@ -109,7 +117,8 @@ def extract_structured(
         except anthropic.APIStatusError as error:
             # `from None`: API error bodies can echo parts of the request.
             raise LLMRequestError(f"LLM API returned status {error.status_code}") from None
-        except anthropic.AnthropicError as error:
+        # TypeError: what the SDK raises when no credentials are configured.
+        except (anthropic.AnthropicError, TypeError) as error:
             raise LLMRequestError(f"LLM request failed: {type(error).__name__}") from None
 
         if response.stop_reason == "refusal":
@@ -127,7 +136,7 @@ def extract_structured(
                 problem = "; ".join(
                     sorted(
                         {
-                            f"{'.'.join(map(str, e['loc'])) or '<root>'}: {e['type']}"
+                            f"{_safe_path(e)}: {e['type']}"
                             for e in error.errors(include_input=False, include_url=False)
                         }
                     )

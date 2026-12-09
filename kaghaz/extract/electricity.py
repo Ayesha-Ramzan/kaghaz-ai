@@ -75,15 +75,34 @@ _MONEY_FIELDS = frozenset(
 )
 
 
+# Credit/negative markers that can sit apart from the digits: "- 500",
+# "-Rs.500", "(500)", "CR 500", "500/- CR", "500 (CR)".
+_SIGN_BEFORE = re.compile(r"(?:[-\u2212\u2013(]|\bcr\b\.?)\s*(?:(?:rs|pkr)\.?\s*)?$")
+_SIGN_AFTER = re.compile(r"\s*(?:/-|/=)?\s*\(?\s*(?:cr\b|[\u2212\u2013]|-(?!\d))")
+
+
 def _quote_supports(value: str, quote: str, *, money: bool) -> bool:
-    """True if the quote contains the value as a whole token."""
+    """True if every appearance of the value in the quote is that whole value."""
     value, quote = (" ".join(s.split()).casefold() for s in (value, quote))
-    # Not part of a longer number: "345" is not supported by "12,345".
-    pattern = rf"(?<!\d)(?<!\d[.,]){re.escape(value)}(?!\d)(?![.,]\d)"
-    if money:
-        # A quote showing a credit must not support the same amount as a charge.
-        pattern = rf"(?<!-){pattern}(?!\s*(?:cr\b|-(?!\d)))"
-    return re.search(pattern, quote) is not None
+    found = list(re.finditer(re.escape(value), quote))
+    return bool(found) and all(
+        _is_whole(quote[: m.start()], value, quote[m.end() :], money=money) for m in found
+    )
+
+
+def _is_whole(before: str, value: str, after: str, *, money: bool) -> bool:
+    # Not part of a longer number or date: "345" is not shown by "12,345".
+    if value[0].isdigit() and re.search(r"\d[.,/]?$", before) and not before.endswith(" "):
+        return False
+    if value[-1].isdigit() and re.match(r"[.,/]?\d", after):
+        return False
+    # Space-grouped digits: "1" is not shown by "1 234".
+    if re.fullmatch(r"\d{1,3}", value) and re.match(r" \d{3}(?!\d)", after):
+        return False
+    if re.match(r"\d{3}(?!\d)", value) and re.search(r"(?<![\d.,/])\d $", before):
+        return False
+    # A quote showing a credit must not support the same amount as a charge.
+    return not (money and (_SIGN_BEFORE.search(before) or _SIGN_AFTER.match(after)))
 
 
 def _to_field(name: str, wire: WireField, pages: int) -> dict:

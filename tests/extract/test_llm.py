@@ -6,7 +6,7 @@ import anthropic
 import httpx
 import pytest
 from conftest import PNG, FakeClient, reply
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from kaghaz import llm
 
@@ -59,6 +59,22 @@ def test_two_bad_outputs_raise_without_leaking():
         call(client)
     assert len(client.calls) == 2
     assert SECRET not in "".join(traceback.format_exception(caught.value))
+
+
+def test_unexpected_key_from_the_model_is_not_echoed():
+    class Strict(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        number: int
+
+    bad = reply(json.dumps({"number": 1, SECRET: 1}))
+    with pytest.raises(llm.LLMOutputError) as caught:
+        llm.extract_structured([PNG], "", Strict, "read", client=FakeClient(bad, bad))
+    assert SECRET not in str(caught.value)
+
+
+def test_missing_credentials_are_a_typed_error():
+    with pytest.raises(llm.LLMRequestError):
+        call(FakeClient(TypeError("Could not resolve authentication method")))
 
 
 def test_truncated_output_retries_with_more_room():

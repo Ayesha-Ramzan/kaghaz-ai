@@ -44,7 +44,7 @@ def test_parse_date_is_day_first(raw):
     assert parse_date(raw) == date(2026, 12, 3)
 
 
-@pytest.mark.parametrize("raw", ["12/25/2026", "31/02/2026", "soon", "DEC 2026", "03/12-2026"])
+@pytest.mark.parametrize("raw", ["12/25/2026", "31/02/2026", "soon", "DEC 2026", "03/12-2026", "03/12/0026"])
 def test_parse_date_rejects(raw):
     with pytest.raises(ValueError):
         parse_date(raw)
