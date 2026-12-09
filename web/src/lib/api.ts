@@ -3,6 +3,8 @@
  * which add the token (see proxy.ts). Shapes follow kb/modules/api.md.
  */
 
+import { FIELD_LABELS, type Bill, type BillFieldName, type Field, type Finding } from "./bill";
+
 export type DocumentStatus = "processing" | "ready" | "failed";
 
 export interface ApiDocument {
@@ -10,8 +12,14 @@ export interface ApiDocument {
   paperless_id: number | null;
   type: string | null;
   status: DocumentStatus;
+  /** ocr_failed, ocr_timeout, duplicate, paperless_error, extract_failed, internal_error */
   error: string | null;
   created_at: string;
+  /** null until `ready`, and for rows that became ready before extraction existed. */
+  fields: Bill | null;
+  findings: Finding[];
+  /** PDF pages that were never read; above 0 means amounts may be missing. */
+  skipped_pages: number;
 }
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -26,6 +34,27 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * One entry per bill field. A key the server did not send, or a malformed
+ * entry, becomes "not read" with a reason: never a blank or an invented value.
+ */
+function readFields(raw: unknown): Bill | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const entries = raw as Record<string, Partial<Field> | null>;
+  return Object.fromEntries(
+    (Object.keys(FIELD_LABELS) as BillFieldName[]).map((name) => {
+      const entry = entries[name];
+      const value = typeof entry?.value === "string" ? entry.value : null;
+      const evidence = value !== null && entry?.evidence ? entry.evidence : null;
+      const reason = typeof entry?.missing_reason === "string" ? entry.missing_reason : null;
+      return [
+        name,
+        { value, evidence, missing_reason: value === null ? (reason ?? "not returned by the server") : null },
+      ];
+    }),
+  ) as Bill;
+}
+
 async function request(path: string, init?: RequestInit): Promise<ApiDocument> {
   let response: Response;
   try {
@@ -36,7 +65,12 @@ async function request(path: string, init?: RequestInit): Promise<ApiDocument> {
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, body?.code === API_UNREACHABLE);
   if (typeof body?.id !== "number") throw new ApiError(502);
-  return body as ApiDocument;
+  return {
+    ...body,
+    fields: readFields(body.fields),
+    findings: Array.isArray(body.findings) ? body.findings : [],
+    skipped_pages: Number.isInteger(body.skipped_pages) ? body.skipped_pages : 0,
+  } as ApiDocument;
 }
 
 export function uploadDocument(file: File): Promise<ApiDocument> {
