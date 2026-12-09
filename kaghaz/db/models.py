@@ -29,6 +29,8 @@ class Document(Base):
     # The extracted bill as JSON (`ElectricityBill.model_dump(mode="json")`), so
     # money and quantities stay decimal strings, never floats. Null until ready.
     fields: Mapped[dict | None] = mapped_column(JSON)
+    # `Finding.model_dump(mode="json")` per check; null on rows from before checks existed.
+    findings: Mapped[list | None] = mapped_column(JSON)
     # PDF pages beyond the extract page cap that were never read.
     skipped_pages: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
