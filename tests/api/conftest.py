@@ -9,8 +9,11 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
+from kaghaz.api import main
 from kaghaz.api.main import create_app
 from kaghaz.config import Settings
+from kaghaz.extract import DocumentExtraction
+from kaghaz.schemas import ElectricityBill
 
 PAPERLESS = "http://paperless.test"
 TASK_ID = "11111111-2222-3333-4444-555555555555"
@@ -24,12 +27,51 @@ def task_page(status=None, **result_data):
     return httpx.Response(200, json={"count": len(results), "results": results})
 
 
+def make_bill() -> ElectricityBill:
+    """A synthetic bill: two fields present, the rest missing with a reason."""
+    fields = {name: {"missing_reason": "not on the bill"} for name in ElectricityBill.model_fields}
+    fields["company"] = {"value": "SYNTHCO", "evidence": {"page": 1, "quote": "SYNTHCO"}}
+    fields["amount_within_due_date"] = {
+        "value": "Rs. 12,345.50",
+        "evidence": {"page": 1, "quote": "Rs. 12,345.50"},
+    }
+    return ElectricityBill.model_validate(fields)
+
+
+class FakeExtract:
+    """Stands in for extract_document: no LLM, records what it was given."""
+
+    def __init__(self):
+        self.calls = []
+        self.raises = None
+        self.skipped = 0
+
+    def __call__(self, content, content_type, ocr_text):
+        self.calls.append((content, content_type, ocr_text))
+        if self.raises:
+            raise self.raises
+        return DocumentExtraction(bill=make_bill(), skipped=self.skipped)
+
+
+@pytest.fixture(autouse=True)
+def extraction(monkeypatch):
+    fake = FakeExtract()
+    monkeypatch.setattr(main, "extract_document", fake)
+    return fake
+
+
 @pytest.fixture
 def paperless():
     with respx.mock(base_url=PAPERLESS, assert_all_called=False) as router:
         router.post("/api/documents/post_document/", name="upload").respond(json=TASK_ID)
         router.get("/api/tasks/", name="tasks").mock(
             return_value=task_page("success", document_id=42)
+        )
+        router.get("/api/documents/42/", name="document").respond(
+            json={"id": 42, "content": "synthetic ocr", "mime_type": "application/pdf"}
+        )
+        router.get("/api/documents/42/download/", name="download").respond(
+            content=b"%PDF-original", headers={"content-type": "application/pdf"}
         )
         yield router
 
