@@ -4,7 +4,14 @@
 .venv/bin/python -m evals.run --stub              # check the harness, no key needed
 .venv/bin/python -m evals.run --live              # real extraction on every labelled bill
 .venv/bin/python -m evals.run --live --refresh    # ignore cached results
+.venv/bin/python -m evals.run --stub --document-type gas_bill
+.venv/bin/python -m evals.run --stub --document-type rent_agreement
+.venv/bin/python -m evals.run --stub --document-type bank_statement
 ```
+
+The runner reports one document type at a time. To run on a labelled real dataset, select
+the type with `--document-type` and pass the dataset folder with `--data`. Each report
+identifies the number of synthetic and real documents it used.
 
 **No accuracy number is published unless a report from this runner produced it** (with its
 dataset size, model and commit). The stub is not a measurement, and scores on the synthetic
@@ -13,8 +20,8 @@ about how well real bills are read.
 
 ## Live runs
 
-- Each bill goes through `extract_document`. OCR text is empty unless `<id>.ocr.txt` exists in
-  `evals/raw/` (never in `data/`: the dataset check refuses stray files).
+- Each bill goes through `extract_document`. Real eval bills send only their redacted images.
+  Synthetic bills can use a `<id>.ocr.txt` sidecar in `evals/raw/`.
 - Results are cached in `evals/.cache/` (gitignored: it holds quotes from the bills), keyed by
   the image hash, the model, the extraction prompt and the OCR text. A rerun with an unchanged
   setup makes no LLM call; CI never runs `--live` and needs no key.
@@ -24,10 +31,9 @@ about how well real bills are read.
 - Dataset check first: `--live` refuses to send any image that is not synthetic or redacted.
 - A bill whose extraction fails (LLM or render error) scores zero on every field and is listed
   by id and error class; failures are not cached.
-- The report adds the checks: per check code, how many documents were `ok`, `flagged` or
-  `unsure`. A `flagged` finding on a bill whose **labelled** charges add up is listed as a
-  false alarm (id and code only). That test uses the label only, so a `units_match` flag on a
-  bill with a genuinely inconsistent reading would also show up there: look at the bill.
+- The report counts `ok`, `flagged` and `unsure` results by check code. It lists a flagged
+  charge total as a false alarm when the labelled charges add up. A real bill with any
+  unlabelled charge is excluded from that comparison.
 - The report holds ids, field names, codes and counts, never values, quotes or text.
 
 ## Adding a real bill
@@ -87,6 +93,9 @@ Schema: `label_schema.json` (regenerate with `python -m evals.labels`).
 - Values are strings, never JSON numbers. Preferred: `YYYY-MM-DD`, `YYYY-MM` for the billing
   month, plain decimals for money with `-` for a credit.
 - On a real bill `reference_number` and `consumer_number` are always `null`: they are redacted.
+- On a real agreement, redact both parties and set the `landlord` and `tenant` fields to
+  `null`. Review rent clauses and bank transactions for personal identifiers before adding
+  any real document to the dataset.
 
 ## Metrics
 
@@ -95,4 +104,5 @@ Schema: `label_schema.json` (regenerate with `python -m evals.labels`).
   had a value.
 - **Strict documents:** all key fields right (`KEY_FIELDS` in `score.py`), and all fields right.
 - A document with no prediction at all scores zero on every field.
-- Findings precision is not measured yet: there are no checks to score.
+- Findings precision needs labelled outcomes for each check. The charge-total false-alarm
+  count is a separate diagnostic.

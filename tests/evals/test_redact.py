@@ -23,6 +23,7 @@ def source(tmp_path):
 def repo(tmp_path):
     root = tmp_path / "repo"
     (root / ".git").mkdir(parents=True)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
     return root
 
 

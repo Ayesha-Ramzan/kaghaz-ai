@@ -28,15 +28,22 @@ export const sampleBill: Bill = {
   amount_after_due_date: read("8745", "Payable after due date 8,745"),
 };
 
+const sampleEvidence = (arithmetic: string, fields: (keyof Bill)[]) => ({
+  arithmetic,
+  items: fields.flatMap((field) => {
+    const entry = sampleBill[field];
+    return entry && entry.value !== null && entry.evidence ? [{ field, value: entry.value, ...entry.evidence }] : [];
+  }),
+  missing_fields: [],
+});
+
 export const sampleFindings: Finding[] = [
   {
-    id: "components",
-    verdict: "unsure",
+    code: "components_sum",
+    status: "unsure",
+    severity: "info",
     title: "Charges do not add up to the total",
-    detail:
-      "The charges we could read come to PKR 180 less than the amount payable. A charge we did not read could explain it, so we cannot say it is wrong.",
-    arithmetic: "6,000 + 450 + 1,170 + 90 + 35 + 25 + 0 = 7,770 (bill says 7,950)",
-    evidence: [
+    evidence: sampleEvidence("6,000 + 450 + 1,170 + 90 + 35 + 25 + 0 = 7,770 (bill says 7,950)", [
       "energy_charges",
       "fpa",
       "gst",
@@ -45,25 +52,23 @@ export const sampleFindings: Finding[] = [
       "meter_rent",
       "arrears",
       "amount_within_due_date",
-    ],
+    ]),
     confidence: "low",
   },
   {
-    id: "units",
-    verdict: "consistent",
+    code: "units_match",
+    status: "ok",
+    severity: "info",
     title: "Units match the meter readings",
-    detail: "The units billed equal the difference between the two readings.",
-    arithmetic: "12,450 − 12,150 = 300",
-    evidence: ["present_reading", "previous_reading", "units"],
+    evidence: sampleEvidence("12,450 − 12,150 = 300", ["present_reading", "previous_reading", "units"]),
     confidence: "high",
   },
   {
-    id: "surcharge",
-    verdict: "consistent",
+    code: "late_surcharge",
+    status: "ok",
+    severity: "info",
     title: "Late payment amount looks plausible",
-    detail: "The extra amount after the due date is 10% of the bill.",
-    arithmetic: "8,745 − 7,950 = 795 (10% of 7,950)",
-    evidence: ["amount_after_due_date", "amount_within_due_date"],
+    evidence: sampleEvidence("8,745 − 7,950 = 795 (10% of 7,950)", ["amount_after_due_date", "amount_within_due_date"]),
     confidence: "medium",
   },
 ];

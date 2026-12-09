@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,9 +12,14 @@ class Settings(BaseSettings):
 
     paperless_url: str = "http://localhost:8010"
     paperless_token: SecretStr = SecretStr("")
+    paperless_due_date_field_id: int | None = Field(default=None, gt=0)
+    paperless_amount_field_id: int | None = Field(default=None, gt=0)
+    paperless_type_field_id: int | None = Field(default=None, gt=0)
     anthropic_api_key: SecretStr = SecretStr("")
     kaghaz_model: str = "claude-sonnet-5-5"
-    telegram_bot_token: SecretStr = SecretStr("")
+    # The URL itself is the secret (it ends in the webhook token). Empty means
+    # reminders are planned but nothing is sent.
+    discord_webhook_url: SecretStr = SecretStr("")
     database_url: str = "sqlite:///data/kaghaz.sqlite3"
     tz: str = "Asia/Karachi"
 
@@ -23,6 +28,23 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 10 * 1024 * 1024
     ocr_timeout_seconds: float = 300
     ocr_poll_seconds: float = 2
+
+    # Days before the due date to remind on (0 = the day itself). As an env var
+    # this is JSON: REMINDER_DAYS=[3,0].
+    reminder_days: list[int] = [3, 0]
+    # gt=0: a zero tick would spin on the database, zero attempts would send nothing.
+    reminder_tick_seconds: float = Field(60, gt=0)
+    # A failed send is retried after this gap (or Discord's retry_after, if longer),
+    # at most reminder_max_attempts times in total.
+    reminder_retry_seconds: float = Field(300, ge=0)
+    reminder_max_attempts: int = Field(5, gt=0)
+
+    @field_validator("reminder_days")
+    @classmethod
+    def _sane_days(cls, days: list[int]) -> list[int]:
+        if any(day < 0 for day in days):
+            raise ValueError("reminder_days cannot be negative")
+        return sorted(set(days), reverse=True)
 
 
 @lru_cache

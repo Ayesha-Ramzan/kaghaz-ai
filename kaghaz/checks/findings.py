@@ -6,7 +6,7 @@ explain. Nothing in this package logs them.
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 Severity = Literal["info", "warning", "problem"]
 # "unsure" is never a soft "ok": it means the check could not decide.
@@ -23,6 +23,7 @@ class EvidenceItem(BaseModel):
     value: str  # decimal text, never a float
     page: int
     quote: str
+    document_id: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Evidence(BaseModel):
@@ -34,6 +35,8 @@ class Evidence(BaseModel):
     # Names of the fields that were missing or unreadable (names only: the
     # model's free-text reasons are untrusted and are not copied).
     missing_fields: list[str] = []
+    # Charge lines the bill does not have; they were counted as 0 in the arithmetic.
+    not_printed_fields: list[str] = []
 
 
 class Finding(BaseModel):

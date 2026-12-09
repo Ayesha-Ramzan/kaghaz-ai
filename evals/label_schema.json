@@ -1,5 +1,428 @@
 {
   "$defs": {
+    "BankLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "synthetic": {
+          "title": "Synthetic",
+          "type": "boolean"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "doc_type": {
+          "const": "bank_statement",
+          "title": "Doc Type",
+          "type": "string"
+        },
+        "fields": {
+          "$ref": "#/$defs/BankLabelFields"
+        }
+      },
+      "required": [
+        "id",
+        "synthetic",
+        "image",
+        "doc_type",
+        "fields"
+      ],
+      "title": "BankLabel",
+      "type": "object"
+    },
+    "BankLabelFields": {
+      "additionalProperties": false,
+      "properties": {
+        "bank_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bank Name"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End Date"
+        },
+        "opening_balance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Opening Balance"
+        },
+        "closing_balance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Closing Balance"
+        },
+        "total_debits": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total Debits"
+        },
+        "total_credits": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total Credits"
+        },
+        "total_fees": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total Fees"
+        }
+      },
+      "required": [
+        "bank_name",
+        "start_date",
+        "end_date",
+        "opening_balance",
+        "closing_balance",
+        "total_debits",
+        "total_credits",
+        "total_fees"
+      ],
+      "title": "BankLabelFields",
+      "type": "object"
+    },
+    "GasLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "synthetic": {
+          "title": "Synthetic",
+          "type": "boolean"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "doc_type": {
+          "const": "gas_bill",
+          "title": "Doc Type",
+          "type": "string"
+        },
+        "fields": {
+          "$ref": "#/$defs/GasLabelFields"
+        }
+      },
+      "required": [
+        "id",
+        "synthetic",
+        "image",
+        "doc_type",
+        "fields"
+      ],
+      "title": "GasLabel",
+      "type": "object"
+    },
+    "GasLabelFields": {
+      "additionalProperties": false,
+      "properties": {
+        "company": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Company"
+        },
+        "consumer_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Consumer Number"
+        },
+        "billing_month": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Billing Month"
+        },
+        "issue_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Issue Date"
+        },
+        "due_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Due Date"
+        },
+        "previous_reading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Reading"
+        },
+        "present_reading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Present Reading"
+        },
+        "energy_mmbtu": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Energy Mmbtu"
+        },
+        "gross_calorific_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gross Calorific Value"
+        },
+        "gas_charges": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gas Charges"
+        },
+        "fixed_charges": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fixed Charges"
+        },
+        "gst": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gst"
+        },
+        "meter_rent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Meter Rent"
+        },
+        "arrears": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Arrears"
+        },
+        "late_payment_surcharge": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Late Payment Surcharge"
+        },
+        "amount_within_due_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Amount Within Due Date"
+        },
+        "amount_after_due_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Amount After Due Date"
+        }
+      },
+      "required": [
+        "company",
+        "consumer_number",
+        "billing_month",
+        "issue_date",
+        "due_date",
+        "previous_reading",
+        "present_reading",
+        "energy_mmbtu",
+        "gross_calorific_value",
+        "gas_charges",
+        "fixed_charges",
+        "gst",
+        "meter_rent",
+        "arrears",
+        "late_payment_surcharge",
+        "amount_within_due_date",
+        "amount_after_due_date"
+      ],
+      "title": "GasLabelFields",
+      "type": "object"
+    },
+    "Label": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "synthetic": {
+          "title": "Synthetic",
+          "type": "boolean"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "doc_type": {
+          "const": "electricity_bill",
+          "title": "Doc Type",
+          "type": "string"
+        },
+        "fields": {
+          "$ref": "#/$defs/LabelFields"
+        }
+      },
+      "required": [
+        "id",
+        "synthetic",
+        "image",
+        "doc_type",
+        "fields"
+      ],
+      "title": "Label",
+      "type": "object"
+    },
     "LabelFields": {
       "additionalProperties": false,
       "properties": {
@@ -224,40 +647,184 @@
       ],
       "title": "LabelFields",
       "type": "object"
+    },
+    "RentLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "synthetic": {
+          "title": "Synthetic",
+          "type": "boolean"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "doc_type": {
+          "const": "rent_agreement",
+          "title": "Doc Type",
+          "type": "string"
+        },
+        "fields": {
+          "$ref": "#/$defs/RentLabelFields"
+        }
+      },
+      "required": [
+        "id",
+        "synthetic",
+        "image",
+        "doc_type",
+        "fields"
+      ],
+      "title": "RentLabel",
+      "type": "object"
+    },
+    "RentLabelFields": {
+      "additionalProperties": false,
+      "properties": {
+        "landlord": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Landlord"
+        },
+        "tenant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tenant"
+        },
+        "rent_amount": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rent Amount"
+        },
+        "rent_payment_day": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rent Payment Day"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End Date"
+        },
+        "deposit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Deposit"
+        },
+        "increase_clause": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Increase Clause"
+        },
+        "notice_clause": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Notice Clause"
+        },
+        "renewal_clause": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Renewal Clause"
+        }
+      },
+      "required": [
+        "landlord",
+        "tenant",
+        "rent_amount",
+        "rent_payment_day",
+        "start_date",
+        "end_date",
+        "deposit",
+        "increase_clause",
+        "notice_clause",
+        "renewal_clause"
+      ],
+      "title": "RentLabelFields",
+      "type": "object"
     }
   },
-  "additionalProperties": false,
-  "description": "One document's ground truth. null means \"not readable on the image\".",
-  "properties": {
-    "id": {
-      "pattern": "^[a-z0-9][a-z0-9-]*$",
-      "title": "Id",
-      "type": "string"
+  "anyOf": [
+    {
+      "$ref": "#/$defs/Label"
     },
-    "doc_type": {
-      "const": "electricity_bill",
-      "title": "Doc Type",
-      "type": "string"
+    {
+      "$ref": "#/$defs/GasLabel"
     },
-    "synthetic": {
-      "title": "Synthetic",
-      "type": "boolean"
+    {
+      "$ref": "#/$defs/RentLabel"
     },
-    "image": {
-      "title": "Image",
-      "type": "string"
-    },
-    "fields": {
-      "$ref": "#/$defs/LabelFields"
+    {
+      "$ref": "#/$defs/BankLabel"
     }
-  },
-  "required": [
-    "id",
-    "doc_type",
-    "synthetic",
-    "image",
-    "fields"
-  ],
-  "title": "Label",
-  "type": "object"
+  ]
 }

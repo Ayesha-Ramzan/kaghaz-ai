@@ -48,12 +48,14 @@ class FakeExtract:
 
     def __init__(self):
         self.calls = []
+        self.types = []
         self.raises = None
         self.skipped = 0
         self.bill = make_bill()
 
-    def __call__(self, content, content_type, ocr_text):
+    def __call__(self, content, content_type, ocr_text, *, client=None, model=None, document_type=None):
         self.calls.append((content, content_type, ocr_text))
+        self.types.append(document_type)
         if self.raises:
             raise self.raises
         return DocumentExtraction(bill=self.bill, skipped=self.skipped)

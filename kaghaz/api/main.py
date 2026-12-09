@@ -3,28 +3,35 @@
 import asyncio
 import logging
 import secrets
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 
+import anthropic
 from fastapi import (
     APIRouter,
     BackgroundTasks,
     Depends,
     FastAPI,
+    Form,
     HTTPException,
     Request,
     UploadFile,
 )
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, field_validator
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, select
 
 from kaghaz.checks import run_checks
+from kaghaz.checks.bank import bank_findings
+from kaghaz.checks.gas import check_gas_history, check_printed_surcharge
 from kaghaz.config import Settings, get_settings
-from kaghaz.db import Document, DocumentStatus, make_sessionmaker
+from kaghaz.db import Document, DocumentStatus, Reminder, make_sessionmaker
 from kaghaz.extract import RenderError, extract_document
+from kaghaz.extract.document import DocumentType
+from kaghaz.extract.questions import Answer, answer_question
 from kaghaz.llm import LLMError
 from kaghaz.paperless import (
     PaperlessClient,
@@ -32,6 +39,10 @@ from kaghaz.paperless import (
     PaperlessTaskFailed,
     PaperlessTaskTimeout,
 )
+from kaghaz.reminders import DiscordNotifier, reminder_loop
+from kaghaz.schemas.gas import GasBill
+from kaghaz.schemas.electricity import ElectricityBill
+from kaghaz.schemas.household import BankStatement
 
 log = logging.getLogger(__name__)
 
@@ -41,8 +52,6 @@ FILE_TYPES = (
     (b"\xff\xd8\xff", "jpg", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
 )
-# The only type extract reads for now.
-DOCUMENT_TYPE = "electricity_bill"
 # Room for multipart boundaries and headers around the file itself.
 MULTIPART_OVERHEAD = 64 * 1024
 
@@ -95,11 +104,33 @@ class ExtractFailed(Exception):
     """The document could not be read as a bill (carries no detail on purpose)."""
 
 
+async def sync_paperless_fields(
+    app: FastAPI, doc_id: int, fields: dict, document_type: DocumentType
+) -> None:
+    settings: Settings = app.state.settings
+    values = {
+        field_id: value
+        for field_id, value in (
+            (settings.paperless_due_date_field_id, fields.get("due_date", {}).get("value")),
+            (settings.paperless_amount_field_id, fields.get("amount_within_due_date", {}).get("value")),
+            (settings.paperless_type_field_id, document_type),
+        )
+        if field_id is not None and value is not None
+    }
+    if values:
+        try:
+            await app.state.paperless.set_custom_fields(doc_id, values)
+        except (PaperlessError, ValueError, TypeError, KeyError) as exc:
+            log.warning("Paperless custom fields sync failed: %s", type(exc).__name__)
+
+
 async def finish_ingest(app: FastAPI, document_id: int) -> None:
     """Wait for Paperless to consume the upload and record the outcome."""
     settings: Settings = app.state.settings
     with app.state.sessions() as session:
-        task_id = session.get_one(Document, document_id).paperless_task_id
+        document = session.get_one(Document, document_id)
+        task_id = document.paperless_task_id
+        document_type = document.type or "electricity_bill"
 
     fields, findings, skipped, error = None, [], 0, None
     try:
@@ -114,7 +145,8 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
             # Saved before extraction so a restart resumes at extraction, not OCR.
             with app.state.sessions.begin() as session:
                 session.get_one(Document, document_id).paperless_id = doc_id
-        fields, findings, skipped = await extract_from_paperless(app, doc_id)
+        fields, findings, skipped = await extract_from_paperless(app, doc_id, document_type)
+        await sync_paperless_fields(app, doc_id, fields, document_type)
     except PaperlessTaskTimeout:
         error = "ocr_timeout"
     except PaperlessTaskFailed as exc:
@@ -135,14 +167,42 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
             document.status = DocumentStatus.FAILED
         else:
             document.status = DocumentStatus.READY
-            document.type = DOCUMENT_TYPE
+            document.type = document_type
             document.fields = fields
             document.findings = findings
             document.skipped_pages = skipped
     log.info("document %s ingest finished: %s", document_id, error or "ready")
 
 
-async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, list[dict], int]:
+def gas_findings(app: FastAPI, bill: GasBill) -> list:
+    findings = [check_printed_surcharge(bill)]
+    company, account, month = bill.company.value, bill.consumer_number.value, bill.billing_month.value
+    if not company or not account or not month or bill.energy_mmbtu.value is None:
+        return findings
+    previous_year = month.year - 1 if month.month == 1 else month.year
+    previous_month = 12 if month.month == 1 else month.month - 1
+    expected_month = month.replace(year=previous_year, month=previous_month).isoformat()
+    with app.state.sessions() as session:
+        previous = session.scalar(
+            select(Document).where(
+                Document.status == DocumentStatus.READY,
+                Document.type == "gas_bill",
+                func.lower(Document.fields["company"]["value"].as_string()) == company.lower(),
+                Document.fields["consumer_number"]["value"].as_string() == account,
+                Document.fields["billing_month"]["value"].as_string() == expected_month,
+                Document.fields["energy_mmbtu"]["value"].as_string().is_not(None),
+            ).order_by(Document.id.desc()).limit(1)
+        )
+    if previous is not None:
+        finding = check_gas_history(bill, GasBill.model_validate(previous.fields), previous.id)
+        if finding is not None:
+            findings.append(finding)
+    return findings
+
+
+async def extract_from_paperless(
+    app: FastAPI, doc_id: int, document_type: DocumentType,
+) -> tuple[dict, list[dict], int]:
     """Read the bill; returns JSON-ready fields and findings, and the unread page count."""
     paperless: PaperlessClient = app.state.paperless
     document = await paperless.get_document(doc_id)
@@ -154,6 +214,9 @@ async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, list[
             original.content,
             document.mime_type or original.content_type,
             document.content,
+            client=app.state.llm,
+            model=app.state.settings.kaghaz_model,
+            document_type=document_type,
         )
     except (RenderError, ValueError, LLMError):
         # Not chained and not logged: the message can come from parsing the
@@ -161,7 +224,15 @@ async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, list[
         # document; a malformed Paperless reply stays "internal_error".
         raise ExtractFailed from None
     try:
-        findings = [finding.model_dump(mode="json") for finding in run_checks(result.bill)]
+        if isinstance(result.bill, GasBill):
+            checks = gas_findings(app, result.bill)
+        elif isinstance(result.bill, ElectricityBill):
+            checks = run_checks(result.bill)
+        elif isinstance(result.bill, BankStatement):
+            checks = bank_findings(result.bill, result.debits)
+        else:
+            checks = []
+        findings = [finding.model_dump(mode="json") for finding in checks]
     except Exception as exc:  # noqa: BLE001 - findings are a bonus, not worth losing the fields
         # Only the class name: findings hold bill values and quotes.
         log.error("checks crashed: %s", type(exc).__name__)
@@ -173,7 +244,10 @@ router = APIRouter(dependencies=[Depends(require_token)])
 
 
 @router.post("/documents", status_code=202, response_model=DocumentOut)
-async def create_document(file: UploadFile, request: Request, background: BackgroundTasks):
+async def create_document(
+    file: UploadFile, request: Request, background: BackgroundTasks,
+    document_type: Annotated[DocumentType, Form()] = "electricity_bill",
+):
     limit = request.app.state.settings.max_upload_bytes
     content = await file.read(limit + 1)
     if len(content) > limit:
@@ -194,7 +268,9 @@ async def create_document(file: UploadFile, request: Request, background: Backgr
         raise HTTPException(502, "Document storage is unavailable") from exc
 
     with request.app.state.sessions.begin() as session:
-        document = Document(paperless_task_id=task_id)
+        document = Document(
+            paperless_task_id=task_id, type=None if document_type == "electricity_bill" else document_type,
+        )
         session.add(document)
     background.add_task(finish_ingest, request.app, document.id)
     return document
@@ -209,10 +285,61 @@ def get_document(document_id: int, request: Request):
     return document
 
 
+class QuestionIn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/documents/{document_id}/questions", response_model=Answer)
+async def ask_rent_question(document_id: int, question: QuestionIn, request: Request):
+    app = request.app
+    with app.state.sessions() as session:
+        document = session.get(Document, document_id)
+    if (
+        document is None or document.type != "rent_agreement"
+        or document.status != DocumentStatus.READY or document.paperless_id is None
+    ):
+        raise HTTPException(404, "Rent agreement not found")
+    if not question.question.strip():
+        raise HTTPException(422, "Question cannot be blank")
+    try:
+        source = await app.state.paperless.get_document(document.paperless_id)
+        return await asyncio.to_thread(
+            answer_question, source.content, question.question.strip(),
+            client=app.state.llm, model=app.state.settings.kaghaz_model,
+        )
+    except (PaperlessError, LLMError):
+        raise HTTPException(502, "The agreement could not be searched") from None
+
+
+class ReminderOut(BaseModel):
+    """Deliberately without amounts or dates of the bill: it only shows the schedule."""
+
+    id: int
+    document_id: int
+    send_on: date
+    sent: bool
+    kind: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+@router.get("/reminders", response_model=list[ReminderOut])
+def list_reminders(request: Request):
+    with request.app.state.sessions() as session:
+        rows = session.scalars(select(Reminder).order_by(Reminder.send_on, Reminder.id)).all()
+    return [
+        ReminderOut(
+            id=r.id, document_id=r.document_id, send_on=r.send_on, sent=r.sent_at is not None,
+            kind=None if r.kind == "bill" else r.kind,
+        )
+        for r in rows
+    ]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
     app.state.sessions = make_sessionmaker(settings.database_url)
+    key = settings.anthropic_api_key.get_secret_value()
+    app.state.llm = anthropic.Anthropic(api_key=key) if key else None
     app.state.paperless = PaperlessClient(
         settings.paperless_url, settings.paperless_token.get_secret_value()
     )
@@ -222,19 +349,34 @@ async def lifespan(app: FastAPI):
             select(Document.id).where(Document.status == DocumentStatus.PROCESSING)
         ).all()
     resumed = [asyncio.create_task(finish_ingest(app, document_id)) for document_id in pending]
+    webhook = settings.discord_webhook_url.get_secret_value()
+    # No webhook: reminders are still planned (visible in /reminders), just not sent.
+    app.state.notifier = DiscordNotifier(webhook) if webhook else None
+    scheduler = asyncio.create_task(
+        reminder_loop(app.state.sessions, settings, app.state.notifier, app.state.clock)
+    )
     try:
         yield
     finally:
+        scheduler.cancel()
         for task in resumed:
             task.cancel()
-        await asyncio.gather(*resumed, return_exceptions=True)
+        await asyncio.gather(scheduler, *resumed, return_exceptions=True)
+        if app.state.notifier:
+            await app.state.notifier.aclose()
         await app.state.paperless.aclose()
+        if app.state.llm:
+            app.state.llm.close()
         app.state.sessions.kw["bind"].dispose()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, clock: Callable[[], datetime] | None = None
+) -> FastAPI:
+    """`clock` returns the current aware time; tests inject it for the reminders."""
     app = FastAPI(title="Kaghaz AI", lifespan=lifespan)
     app.state.settings = settings or get_settings()
+    app.state.clock = clock or (lambda: datetime.now(UTC))
 
     @app.middleware("http")
     async def limit_body(request: Request, call_next):

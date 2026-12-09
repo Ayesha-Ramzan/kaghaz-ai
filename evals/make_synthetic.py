@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from evals.labels import DATA_DIR, FIELD_NAMES
+from evals.labels import DATA_DIR, FIELD_NAMES, GAS_DATA_DIR, HOUSEHOLD_DATA_DIR
 
 COMPANIES = ("LESCO", "K-Electric", "IESCO", "FESCO", "MEPCO")
 DATE_STYLES = ("%d %b %y", "%d/%m/%Y", "%d-%b-%Y", "%d.%m.%Y", "%d %B %Y")
@@ -92,15 +92,17 @@ def _bill(index: int) -> tuple[dict, dict]:
     )
 
 
-def _draw(printed: dict) -> Image.Image:
+def _draw(
+    printed: dict, *, title_text: str = "ELECTRICITY BILL", captions: dict = PRINTED_NAMES,
+) -> Image.Image:
     image = Image.new("RGB", (900, 1200), "white")
     draw = ImageDraw.Draw(image)
     title = ImageFont.load_default(size=36)
     body = ImageFont.load_default(size=24)
-    draw.text((40, 30), f"{printed['company']} - ELECTRICITY BILL", font=title, fill="black")
+    draw.text((40, 30), f"{printed['company']} - {title_text}", font=title, fill="black")
     draw.text((40, 85), "SYNTHETIC SAMPLE - NOT A REAL BILL", font=body, fill=(180, 0, 0))
     y = 160
-    for name, caption in PRINTED_NAMES.items():
+    for name, caption in captions.items():
         if printed[name] is None:
             continue
         draw.text((40, y), caption, font=body, fill="black")
@@ -128,5 +130,80 @@ def generate(out_dir: Path = DATA_DIR, count: int = 10) -> None:
         )
 
 
+def generate_gas(out_dir: Path = GAS_DATA_DIR) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    captions = {
+        name: PRINTED_NAMES[name] for name in (
+            "consumer_number", "billing_month", "issue_date", "due_date", "previous_reading",
+            "present_reading", "gst", "meter_rent", "arrears",
+            "amount_within_due_date", "amount_after_due_date",
+        )
+    }
+    captions.update(
+        energy_mmbtu="CONSUMPTION (MMBTU)", gross_calorific_value="GCV",
+        gas_charges="GAS CHARGES", fixed_charges="FIXED CHARGES",
+        late_payment_surcharge="LATE PAYMENT SURCHARGE",
+    )
+    for index, company in enumerate(("SNGPL", "SSGC"), start=1):
+        doc_id = f"synthetic-gas-{index:03d}"
+        fields = {
+            "company": company, "consumer_number": f"TEST-GAS-{index:03d}", "billing_month": "2026-11",
+            "issue_date": "2026-11-10", "due_date": "2026-11-25", "previous_reading": "2000",
+            "present_reading": str(2000 + 15 * index), "energy_mmbtu": str(Decimal("0.54") * index),
+            "gross_calorific_value": "1014", "gas_charges": str(Decimal("180.20") * index),
+            "fixed_charges": "600.00", "gst": "167.50", "meter_rent": "40.00", "arrears": "0.00",
+        }
+        within = sum(Decimal(fields[name]) for name in ("gas_charges", "fixed_charges", "gst", "meter_rent"))
+        surcharge = _money(within * Decimal("0.1"))
+        fields.update(
+            amount_within_due_date=str(within), amount_after_due_date=str(within + surcharge),
+            late_payment_surcharge=str(surcharge),
+        )
+        _draw(fields, title_text="GAS BILL", captions=captions).save(out_dir / f"{doc_id}.png", optimize=True)
+        label = {"id": doc_id, "doc_type": "gas_bill", "synthetic": True, "image": f"{doc_id}.png", "fields": fields}
+        (out_dir / f"{doc_id}.json").write_text(json.dumps(label, indent=2) + "\n", encoding="utf-8")
+
+
+def generate_household(out_dir: Path = HOUSEHOLD_DATA_DIR) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    templates = {
+        "rent_agreement": {
+            "landlord": "Example Owner", "tenant": "Example Tenant", "rent_amount": "27000.00",
+            "rent_payment_day": "5", "start_date": "2027-01-01", "end_date": "2027-12-31",
+            "deposit": "54000", "increase_clause": "No increase during this term.",
+            "notice_clause": "Give thirty days notice.", "renewal_clause": "Renewal must be in writing.",
+        },
+        "bank_statement": {
+            "bank_name": "Example Bank", "start_date": "2027-01-01", "end_date": "2027-02-28",
+            "opening_balance": "1000.00", "closing_balance": "1274.50",
+            "total_debits": "225.50", "total_credits": "500.00", "total_fees": "25.50",
+        },
+    }
+    for doc_type, fields in templates.items():
+        doc_id = f"synthetic-{doc_type.replace('_', '-')}-001"
+        image = Image.new("RGB", (900, 900), "white")
+        draw = ImageDraw.Draw(image)
+        title = ImageFont.load_default(size=34)
+        body = ImageFont.load_default(size=24)
+        draw.text((40, 30), doc_type.replace("_", " ").upper(), font=title, fill="black")
+        draw.text((40, 85), "SYNTHETIC SAMPLE", font=body, fill=(180, 0, 0))
+        for index, (name, value) in enumerate(fields.items()):
+            caption = "Rent due each month on day" if name == "rent_payment_day" else name.replace("_", " ").title()
+            draw.text((40, 145 + index * 50), f"{caption}: {value}", font=body, fill="black")
+        if doc_type == "bank_statement":
+            draw.text(
+                (40, 575),
+                "Currency PKR\n03/01/2027  Example subscription     Debit 100.00\n"
+                "03/02/2027  Example subscription     Debit 100.00\n"
+                "04/02/2027  Card fee                 Debit 25.50",
+                font=body, fill="black", spacing=12,
+            )
+        image.save(out_dir / f"{doc_id}.png", optimize=True)
+        label = {"id": doc_id, "doc_type": doc_type, "synthetic": True, "image": f"{doc_id}.png", "fields": fields}
+        (out_dir / f"{doc_id}.json").write_text(json.dumps(label, indent=2) + "\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
     generate()
+    generate_gas()
+    generate_household()

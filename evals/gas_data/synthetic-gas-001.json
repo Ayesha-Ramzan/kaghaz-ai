@@ -1,0 +1,25 @@
+{
+  "id": "synthetic-gas-001",
+  "doc_type": "gas_bill",
+  "synthetic": true,
+  "image": "synthetic-gas-001.png",
+  "fields": {
+    "company": "SNGPL",
+    "consumer_number": "TEST-GAS-001",
+    "billing_month": "2026-11",
+    "issue_date": "2026-11-10",
+    "due_date": "2026-11-25",
+    "previous_reading": "2000",
+    "present_reading": "2015",
+    "energy_mmbtu": "0.54",
+    "gross_calorific_value": "1014",
+    "gas_charges": "180.20",
+    "fixed_charges": "600.00",
+    "gst": "167.50",
+    "meter_rent": "40.00",
+    "arrears": "0.00",
+    "amount_within_due_date": "987.70",
+    "amount_after_due_date": "1086.47",
+    "late_payment_surcharge": "98.77"
+  }
+}

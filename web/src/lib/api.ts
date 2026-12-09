@@ -3,7 +3,7 @@
  * which add the token (see proxy.ts). Shapes follow kb/modules/api.md.
  */
 
-import { FIELD_LABELS, type Bill, type BillFieldName, type Field, type Finding } from "./bill";
+import { FIELD_LABELS, type Bill, type BillFieldName, type DocumentType, type Field, type Finding } from "./bill";
 
 export type DocumentStatus = "processing" | "ready" | "failed";
 
@@ -49,7 +49,12 @@ function readFields(raw: unknown): Bill | null {
       const reason = typeof entry?.missing_reason === "string" ? entry.missing_reason : null;
       return [
         name,
-        { value, evidence, missing_reason: value === null ? (reason ?? "not returned by the server") : null },
+        {
+          value,
+          evidence,
+          missing_reason: value === null ? (reason ?? "not returned by the server") : null,
+          not_printed: value === null && entry?.not_printed === true,
+        },
       ];
     }),
   ) as Bill;
@@ -73,9 +78,10 @@ async function request(path: string, init?: RequestInit): Promise<ApiDocument> {
   } as ApiDocument;
 }
 
-export function uploadDocument(file: File): Promise<ApiDocument> {
+export function uploadDocument(file: File, type: DocumentType = "electricity_bill"): Promise<ApiDocument> {
   const form = new FormData();
   form.append("file", file);
+  form.append("document_type", type);
   return request("/api/documents", { method: "POST", body: form });
 }
 

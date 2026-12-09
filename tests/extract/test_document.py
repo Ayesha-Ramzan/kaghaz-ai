@@ -6,6 +6,7 @@ from conftest import FakeClient, reply
 from pdfs import image_bytes, make_pdf
 
 from kaghaz.extract import RenderError, extract_document
+from kaghaz.schemas.gas import GasBill
 
 
 def sent(client):
@@ -67,6 +68,27 @@ def test_render_errors_stop_before_any_llm_call():
     with pytest.raises(RenderError):
         extract_document(b"not a pdf", "application/pdf", "ocr", client=client)
     assert client.calls == []
+
+
+def test_a_document_without_readable_bill_fields_fails_extraction(wire):
+    empty = {key: {**field, "value": "", "page": 0, "quote": ""} for key, field in wire.items()}
+    client = FakeClient(reply(json.dumps(empty)))
+    with pytest.raises(ValueError, match="no electricity bill fields"):
+        extract_document(image_bytes("PNG"), "image/png", "", client=client)
+
+
+def test_gas_wire_fields_are_parsed_without_unit_conversion():
+    empty = {"value": "", "quote": "", "page": 0, "missing_reason": "unreadable", "not_printed": False}
+    wire = {name: empty for name in GasBill.model_fields}
+    wire["energy_mmbtu"] = {
+        **empty, "value": "0.5400", "quote": "Consumption (MMBTU) 0.5400", "page": 1,
+        "missing_reason": "",
+    }
+    client = FakeClient(reply(json.dumps(wire)))
+    result = extract_document(image_bytes("PNG"), "image/png", "", client=client, document_type="gas_bill")
+    assert isinstance(result.bill, GasBill)
+    assert str(result.bill.energy_mmbtu.value) == "0.5400"
+    assert any("SNGPL or SSGC" in entry for entry in sent(client)[1])
 
 
 def test_nothing_is_logged(wire, caplog):

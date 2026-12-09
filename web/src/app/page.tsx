@@ -4,9 +4,9 @@ import { Upload } from "@/components/Upload";
 export default function Home() {
   return (
     <div className="mx-auto max-w-lg space-y-4">
-      <h1 className="text-2xl font-bold">Upload a bill</h1>
+      <h1 className="text-2xl font-bold">Upload a document</h1>
       <p dir="rtl" lang="ur" className="urdu">
-        اپنا بل اپلوڈ کریں
+        اپنی دستاویز اپلوڈ کریں
       </p>
       <Upload />
       <p className="text-sm text-stone-600">

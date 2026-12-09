@@ -11,20 +11,33 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-from evals.labels import FIELD_NAMES, FIELD_TYPES, Label
+from evals.labels import TYPES_BY_DOCUMENT, DatasetLabel
 from kaghaz.checks import MONEY_TOLERANCE, Finding, run_checks
+from kaghaz.checks.bank import bank_findings
+from kaghaz.checks.gas import check_printed_surcharge
 from kaghaz.config import get_settings
 from kaghaz.extract import DocumentExtraction, RenderError
 from kaghaz.extract.electricity import PROMPT
+from kaghaz.extract.gas import PROMPT as GAS_PROMPT
+from kaghaz.extract.household import BANK_PROMPT, RENT_PROMPT, Debit
 from kaghaz.llm import DEFAULT_MODEL, LLMError
 from kaghaz.schemas.electricity import ElectricityBill
+from kaghaz.schemas.gas import GasBill
+from kaghaz.schemas.household import BankStatement, RentAgreement
 
 EVALS_DIR = Path(__file__).parent
 CACHE_DIR = EVALS_DIR / ".cache"
 RAW_DIR = EVALS_DIR / "raw"
+DOCUMENT_FORMATS = {
+    "electricity_bill": (ElectricityBill, PROMPT),
+    "gas_bill": (GasBill, GAS_PROMPT),
+    "rent_agreement": (RentAgreement, RENT_PROMPT),
+    "bank_statement": (BankStatement, BANK_PROMPT),
+}
 
 # (png bytes, ocr text) -> result; the real one is kaghaz.extract.extract_document.
 Extractor = Callable[[bytes, str], DocumentExtraction]
@@ -35,8 +48,7 @@ _COMPONENTS = (
 
 
 def resolve_model(override: str | None = None) -> str:
-    # Same order as kaghaz.llm, so the report names the model that really ran.
-    return override or os.environ.get("KAGHAZ_MODEL") or DEFAULT_MODEL
+    return override or get_settings().kaghaz_model or DEFAULT_MODEL
 
 
 def api_key() -> str | None:
@@ -50,8 +62,10 @@ def api_key() -> str | None:
     return key or None
 
 
-def read_ocr(label: Label, dirs: Sequence[Path]) -> str:
-    """OCR text from `<id>.ocr.txt`; none is committed, real ones stay in evals/raw/."""
+def read_ocr(label: DatasetLabel, dirs: Sequence[Path]) -> str:
+    """Synthetic bills may use a sidecar. Real bills use the redacted image alone."""
+    if not label.synthetic:
+        return ""
     for folder in dirs:
         path = folder / f"{label.id}.ocr.txt"
         if path.is_file():
@@ -59,10 +73,11 @@ def read_ocr(label: Label, dirs: Sequence[Path]) -> str:
     return ""
 
 
-def cache_path(cache_dir: Path, image: bytes, ocr: str, model: str) -> Path:
+def cache_path(cache_dir: Path, image: bytes, ocr: str, model: str, doc_type: str = "electricity_bill") -> Path:
     # The prompt and OCR text are part of the key: changing either must not
     # return an answer to a different question.
-    variant = hashlib.sha256(f"{PROMPT}\0{ocr}".encode()).hexdigest()[:12]
+    _, prompt = DOCUMENT_FORMATS[doc_type]
+    variant = hashlib.sha256(f"{prompt}\0{ocr}".encode()).hexdigest()[:12]
     safe_model = re.sub(r"[^A-Za-z0-9._-]", "_", model)
     return cache_dir / f"{hashlib.sha256(image).hexdigest()}-{safe_model}-{variant}.json"
 
@@ -73,28 +88,36 @@ def _encode(result: DocumentExtraction) -> str:
             return value.isoformat() if isinstance(value, date) else str(value)
         raise TypeError("not serializable")
 
-    data = {"skipped": result.skipped, "bill": result.bill.model_dump(mode="python")}
+    data = {
+        "skipped": result.skipped,
+        "bill": result.bill.model_dump(mode="python"),
+        "debits": [debit.model_dump(mode="json") for debit in result.debits],
+    }
     return json.dumps(data, default=default)
 
 
-def _decode(text: str) -> DocumentExtraction:
+def _decode(text: str, doc_type: str) -> DocumentExtraction:
     data = json.loads(text)
     bill = data["bill"]
-    for name in FIELD_NAMES:
-        value, kind = bill[name]["value"], FIELD_TYPES[name]
+    for name, kind in TYPES_BY_DOCUMENT[doc_type].items():
+        value = bill[name]["value"]
         if value is None:
             continue
         if kind in ("date", "month"):
             bill[name]["value"] = date.fromisoformat(value)
         elif kind in ("money", "quantity"):
             bill[name]["value"] = Decimal(value)
-    return DocumentExtraction(bill=ElectricityBill.model_validate(bill), skipped=int(data["skipped"]))
+    schema, _ = DOCUMENT_FORMATS[doc_type]
+    return DocumentExtraction(
+        bill=schema.model_validate(bill), skipped=int(data["skipped"]),
+        debits=tuple(Debit.model_validate(row) for row in data.get("debits", [])),
+    )
 
 
-def _load(path: Path) -> DocumentExtraction | None:
+def _load(path: Path, doc_type: str = "electricity_bill") -> DocumentExtraction | None:
     try:
-        return _decode(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, KeyError, TypeError):
+        return _decode(path.read_text(encoding="utf-8"), doc_type)
+    except (OSError, ValueError, KeyError, TypeError, InvalidOperation):
         # Missing, corrupt or from an older schema: ask again. Errors are not
         # shown, since they could quote the file.
         return None
@@ -102,13 +125,18 @@ def _load(path: Path) -> DocumentExtraction | None:
 
 def _store(path: Path, result: DocumentExtraction) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(_encode(result), encoding="utf-8")
-    temp.replace(path)  # a crash must not leave half a file that reads as a hit
+    with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write(_encode(result))
+            stream.close()
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def uncached(
-    labels: Sequence[Label], data_dir: Path, ocr_dirs: Sequence[Path], model: str, cache_dir: Path
+    labels: Sequence[DatasetLabel], data_dir: Path, ocr_dirs: Sequence[Path], model: str, cache_dir: Path
 ) -> list[str]:
     """Ids that would need an LLM call."""
     return [
@@ -120,7 +148,9 @@ def uncached(
                 (data_dir / label.image).read_bytes(),
                 read_ocr(label, ocr_dirs),
                 model,
-            )
+                label.doc_type,
+            ),
+            label.doc_type,
         )
         is None
     ]
@@ -136,7 +166,7 @@ class LiveResult:
 
 
 def run_live(
-    labels: Sequence[Label],
+    labels: Sequence[DatasetLabel],
     data_dir: Path,
     *,
     extractor: Extractor,
@@ -149,33 +179,44 @@ def run_live(
     for label in labels:
         image = (data_dir / label.image).read_bytes()
         ocr = read_ocr(label, ocr_dirs)
-        path = cache_path(cache_dir, image, ocr, model)
-        extraction = None if refresh else _load(path)
+        path = cache_path(cache_dir, image, ocr, model, label.doc_type)
+        extraction = None if refresh else _load(path, label.doc_type)
         if extraction is not None:
             result.cache_hits += 1
         else:
             result.calls += 1
             try:
                 extraction = extractor(image, ocr)
-            except (LLMError, RenderError) as error:
+            except (LLMError, RenderError, ValueError) as error:
                 # Class name only: messages are not guaranteed free of content.
                 # A failure is not cached, so a rerun tries again.
                 result.failed[label.id] = type(error).__name__
                 continue
             _store(path, extraction)
         bill = extraction.bill
-        result.predictions[label.id] = {n: getattr(bill, n).value for n in FIELD_NAMES}
-        result.findings[label.id] = run_checks(bill)
+        result.predictions[label.id] = {
+            name: getattr(bill, name).value for name in TYPES_BY_DOCUMENT[label.doc_type]
+        }
+        if isinstance(bill, GasBill):
+            result.findings[label.id] = [check_printed_surcharge(bill)]
+        elif isinstance(bill, ElectricityBill):
+            result.findings[label.id] = run_checks(bill)
+        elif isinstance(bill, BankStatement):
+            result.findings[label.id] = bank_findings(bill, extraction.debits)
     return result
 
 
-def components_add_up(label: Label) -> bool:
+def components_add_up(label: DatasetLabel) -> bool:
     """True if the labelled charges sum to the labelled amount within the tolerance.
 
-    Charges labelled null are taken as not printed (zero), as on the synthetic bills.
+    Only synthetic fixtures define null charges as absent. Real labels may be unreadable.
     """
+    if label.doc_type != "electricity_bill":
+        return False
     fields = label.fields
     if fields.amount_within_due_date is None:
+        return False
+    if not label.synthetic and any(getattr(fields, name) is None for name in _COMPONENTS):
         return False
     total = sum(
         (Decimal(getattr(fields, name)) for name in _COMPONENTS if getattr(fields, name)),
@@ -185,7 +226,7 @@ def components_add_up(label: Label) -> bool:
 
 
 def summarize_checks(
-    labels: Sequence[Label], findings: dict[str, list[Finding]]
+    labels: Sequence[DatasetLabel], findings: dict[str, list[Finding]]
 ) -> tuple[dict[str, dict[str, int]], list[tuple[str, str]]]:
     """Counts per check code and status, and false alarms as (document id, code)."""
     counts: dict[str, dict[str, int]] = {}
@@ -195,6 +236,6 @@ def summarize_checks(
         for finding in findings.get(label.id, []):
             row = counts.setdefault(finding.code, {"ok": 0, "flagged": 0, "unsure": 0})
             row[finding.status] += 1
-            if finding.status == "flagged" and consistent:
+            if finding.code == "components_sum" and finding.status == "flagged" and consistent:
                 alarms.append((label.id, finding.code))
     return counts, alarms

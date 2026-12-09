@@ -60,3 +60,18 @@ export async function proxyDocument(id: string): Promise<Response> {
   if (!/^\d{1,15}$/.test(id)) return reply(404, "Document not found");
   return forward(`/documents/${id}`, { method: "GET" });
 }
+
+export async function proxyQuestion(request: Request, id: string): Promise<Response> {
+  if (isCrossSite(request)) return reply(403, "Cross-site request refused");
+  if (!/^\d{1,15}$/.test(id)) return reply(404, "Document not found");
+  const length = request.headers.get("content-length") ?? "";
+  if (!/^\d+$/.test(length)) return reply(411, "Content-Length required");
+  if (Number(length) > 8192) return reply(413, "Question is too large");
+  const type = request.headers.get("content-type") ?? "";
+  if (!type.startsWith("application/json")) return reply(415, "Expected JSON");
+  return forward(`/documents/${id}/questions`, {
+    method: "POST",
+    headers: { "content-type": type },
+    body: await request.arrayBuffer(),
+  });
+}

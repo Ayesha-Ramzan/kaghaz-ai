@@ -76,7 +76,10 @@ def _require_complete(manifest: dict, boxes: list[dict]) -> list[str]:
 
 def _repo_root(path: Path) -> Path | None:
     # `.git` is a file in a worktree and a folder in a normal checkout.
-    return next((p for p in path.parents if (p / ".git").exists()), None)
+    return next(
+        (p for p in path.parents if (p / ".git").is_file() or (p / ".git" / "HEAD").is_file()),
+        None,
+    )
 
 
 def redact(source: Path, manifest_path: Path | None, out: Path) -> None:

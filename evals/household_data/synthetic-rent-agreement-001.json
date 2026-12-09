@@ -1,0 +1,18 @@
+{
+  "id": "synthetic-rent-agreement-001",
+  "doc_type": "rent_agreement",
+  "synthetic": true,
+  "image": "synthetic-rent-agreement-001.png",
+  "fields": {
+    "landlord": "Example Owner",
+    "tenant": "Example Tenant",
+    "rent_amount": "27000.00",
+    "rent_payment_day": "5",
+    "start_date": "2027-01-01",
+    "end_date": "2027-12-31",
+    "deposit": "54000",
+    "increase_clause": "No increase during this term.",
+    "notice_clause": "Give thirty days notice.",
+    "renewal_clause": "Renewal must be in writing."
+  }
+}

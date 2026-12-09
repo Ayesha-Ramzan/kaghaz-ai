@@ -9,7 +9,7 @@ updated: 2026-12-09
 - `web/src/app/page.tsx`: upload page; `documents/[id]/page.tsx`: `sample` → demo bill, digits → real document.
 - `web/src/app/api/documents/`: Next routes that forward to the API.
 - `web/src/lib/api.ts`: the only browser API client (types, errors). `proxy.ts`: server side, adds the token.
-- `web/src/lib/bill.ts`: bill/finding types, money and date formatting. `sample.ts` + `public/sample-bill.svg`: invented demo bill.
+- `web/src/lib/bill.ts`: bill/finding types, money and date formatting. `explain.ts` generates Urdu paragraphs from evidenced bill fields and check results. `sample.ts` + `public/sample-bill.svg`: invented demo bill.
 - `web/src/components/`: `Upload`; `DocumentStatus` (polls) → `DocumentView` (pure: status, failure messages, skipped-pages warning, `BillFields`, `Findings` if any); `SampleDocument` (`BillFields`, `UrduPanel`, `Findings`).
 - `web/src/lib/api.ts` `readFields`: normalises `fields` once, so a missing or malformed entry shows "not returned by the server".
 - Tests sit beside the code (`*.test.ts[x]`). Screenshots: `web/docs/`.
@@ -23,7 +23,6 @@ updated: 2026-12-09
 
 ## Gotchas
 - The UI has no login, so `dev` and `start` bind to 127.0.0.1: anyone who can reach the port can use the API token. Opening it to a phone on the LAN needs auth first.
-- A real document shows the API's fields with evidence, the skipped-pages warning and failures. The API serves no page image, Urdu explanation or findings yet, so none is shown; never fill them from sample data.
-- `Finding` is a placeholder shape until the checks module defines one.
-- The build downloads Noto Nastaliq Urdu from Google Fonts, so it needs network.
+- A real document shows extracted fields with evidence, findings, an Urdu explanation, and a warning when some pages were skipped.
+- Noto Nastaliq Urdu ships with the web dependencies and is served with the app.
 - Money stays a decimal string; never `Number()` it.

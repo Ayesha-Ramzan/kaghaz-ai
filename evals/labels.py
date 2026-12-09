@@ -12,12 +12,17 @@ from pydantic import (
     ValidationError,
     create_model,
     model_validator,
+    TypeAdapter,
 )
 
 from kaghaz.schemas.electricity import ElectricityBill
+from kaghaz.schemas.gas import GasBill
+from kaghaz.schemas.household import BankStatement, RentAgreement
 from kaghaz.schemas.parsing import parse_date, parse_money, parse_month, parse_quantity
 
 DATA_DIR = Path(__file__).parent / "data"
+GAS_DATA_DIR = Path(__file__).parent / "gas_data"
+HOUSEHOLD_DATA_DIR = Path(__file__).parent / "household_data"
 SCHEMA_PATH = Path(__file__).parent / "label_schema.json"
 
 FIELD_NAMES = tuple(ElectricityBill.model_fields)
@@ -35,6 +40,22 @@ FIELD_TYPES = {
     "present_reading": "quantity",
     **dict.fromkeys(_MONEY, "money"),
 }
+GAS_FIELD_TYPES = {
+    name: FIELD_TYPES.get(name, "money") for name in GasBill.model_fields
+}
+GAS_FIELD_TYPES.update(energy_mmbtu="quantity", gross_calorific_value="quantity")
+RENT_FIELD_TYPES = dict.fromkeys(RentAgreement.model_fields, "text")
+RENT_FIELD_TYPES.update(rent_amount="money", deposit="money", rent_payment_day="quantity", start_date="date", end_date="date")
+BANK_FIELD_TYPES = dict.fromkeys(BankStatement.model_fields, "money")
+BANK_FIELD_TYPES.update(bank_name="text", start_date="date", end_date="date")
+TYPES_BY_DOCUMENT = {
+    "electricity_bill": FIELD_TYPES, "gas_bill": GAS_FIELD_TYPES,
+    "rent_agreement": RENT_FIELD_TYPES, "bank_statement": BANK_FIELD_TYPES,
+}
+DATA_BY_DOCUMENT = {
+    "electricity_bill": DATA_DIR, "gas_bill": GAS_DATA_DIR,
+    "rent_agreement": HOUSEHOLD_DATA_DIR, "bank_statement": HOUSEHOLD_DATA_DIR,
+}
 PARSERS = {
     "date": parse_date,
     "month": parse_month,
@@ -42,67 +63,95 @@ PARSERS = {
     "quantity": parse_quantity,
 }
 # Redacted on every real bill, so there is nothing left on the image to label.
-PERSONAL_FIELDS = ("reference_number", "consumer_number")
+PERSONAL_FIELDS = ("reference_number", "consumer_number", "landlord", "tenant")
 
 # Strings only: a JSON number would become a float, and money is never a float.
-LabelFields = create_model(
-    "LabelFields",
-    __config__=ConfigDict(extra="forbid", hide_input_in_errors=True),
-    **{name: (str | None, ...) for name in FIELD_NAMES},
-)
+def label_fields(name: str, field_types: dict[str, str]) -> type[BaseModel]:
+    return create_model(
+        name, __config__=ConfigDict(extra="forbid", hide_input_in_errors=True),
+        **{field: (str | None, ...) for field in field_types},
+    )
 
 
-class Label(BaseModel):
+LabelFields = label_fields("LabelFields", FIELD_TYPES)
+GasLabelFields = label_fields("GasLabelFields", GAS_FIELD_TYPES)
+RentLabelFields = label_fields("RentLabelFields", RENT_FIELD_TYPES)
+BankLabelFields = label_fields("BankLabelFields", BANK_FIELD_TYPES)
+
+
+class BaseLabel(BaseModel):
     """One document's ground truth. null means "not readable on the image"."""
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
-    doc_type: Literal["electricity_bill"]
     synthetic: bool
     image: str
-    fields: LabelFields
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
         if self.image != f"{self.id}.png":
             raise ValueError("image must be <id>.png")
-        for name in FIELD_NAMES:
+        for name, kind in TYPES_BY_DOCUMENT[self.doc_type].items():
             value = getattr(self.fields, name)
             if value is None:
                 continue
             if not value.strip():
                 raise ValueError(f"{name}: use null, not an empty string")
-            parser = PARSERS.get(FIELD_TYPES[name])
+            parser = PARSERS.get(kind)
             if parser:
                 try:
                     parser(value)
                 except ValueError:
-                    raise ValueError(f"{name}: not a valid {FIELD_TYPES[name]}") from None
+                    raise ValueError(f"{name}: not a valid {kind}") from None
             if not self.synthetic and name in PERSONAL_FIELDS:
                 raise ValueError(f"{name}: must be null on a real bill (it is redacted)")
         return self
 
 
+class Label(BaseLabel):
+    doc_type: Literal["electricity_bill"]
+    fields: LabelFields
+
+
+class GasLabel(BaseLabel):
+    doc_type: Literal["gas_bill"]
+    fields: GasLabelFields
+
+
+class RentLabel(BaseLabel):
+    doc_type: Literal["rent_agreement"]
+    fields: RentLabelFields
+
+
+class BankLabel(BaseLabel):
+    doc_type: Literal["bank_statement"]
+    fields: BankLabelFields
+
+
+DatasetLabel = Label | GasLabel | RentLabel | BankLabel
+LABEL_ADAPTER = TypeAdapter(DatasetLabel)
+
+
 def label_json_schema() -> str:
-    return json.dumps(Label.model_json_schema(), indent=2) + "\n"
+    return json.dumps(LABEL_ADAPTER.json_schema(), indent=2) + "\n"
 
 
 def sidecar_path(image: Path) -> Path:
     return image.with_name(f"{image.stem}.redaction.json")
 
 
-def load_labels(data_dir: Path = DATA_DIR) -> list[Label]:
+def load_labels(data_dir: Path = DATA_DIR) -> list[DatasetLabel]:
     labels = []
     for path in sorted(data_dir.glob("*.json")):
         if path.name.endswith(".redaction.json"):
             continue
         try:
-            label = Label.model_validate_json(path.read_text(encoding="utf-8"))
+            label = LABEL_ADAPTER.validate_json(path.read_text(encoding="utf-8"))
         except ValidationError as error:
             # Only locations and messages: a bad label may hold personal data.
             problems = "; ".join(
-                f"{'.'.join(map(str, e['loc']))}: {e['msg']}"
+                f"{'.'.join(map(str, e['loc'][1:]))}: {e['msg']}"
                 for e in error.errors(include_input=False)
                 if e["type"] != "extra_forbidden"
             )

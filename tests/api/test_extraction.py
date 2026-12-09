@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 
 import pytest
@@ -40,6 +41,26 @@ def test_money_stays_a_string(client):
     body = client.get(f"/documents/{post(client, PDF).json()['id']}")
     assert '"value":"12345.50"' in body.text.replace(" ", "")
     assert body.json()["fields"]["amount_within_due_date"]["value"] == "12345.50"
+
+
+@pytest.mark.parametrize("patch_status", [200, 500])
+def test_optional_paperless_sync_keeps_the_document_ready(client, settings, paperless, patch_status):
+    settings.paperless_due_date_field_id = 1
+    settings.paperless_amount_field_id = 2
+    settings.paperless_type_field_id = 3
+    paperless["document"].respond(
+        json={"id": 42, "custom_fields": [{"field": 4, "value": "keep"}]}
+    )
+    patch = paperless.patch("/api/documents/42/").respond(patch_status)
+
+    assert stored(client, post(client, PDF))["status"] == "ready"
+    assert json.loads(patch.calls.last.request.content) == {
+        "custom_fields": [
+            {"field": 4, "value": "keep"},
+            {"field": 2, "value": "12345.50"},
+            {"field": 3, "value": "electricity_bill"},
+        ]
+    }
 
 
 def test_skipped_pages_are_returned(client, extraction):

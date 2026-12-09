@@ -112,6 +112,7 @@ def test_ocr_sidecar_is_part_of_the_cache_key(data, cache):
     # real path, so test the lookup itself.
     label = load_labels(data)[0]
     assert live.read_ocr(label, [data]) == SECRET_OCR
+    assert live.read_ocr(label.model_copy(update={"synthetic": False}), [data]) == ""
     assert live.read_ocr(label, []) == ""
     image = (data / label.image).read_bytes()
     assert live.cache_path(cache, image, SECRET_OCR, "m") != live.cache_path(cache, image, "", "m")

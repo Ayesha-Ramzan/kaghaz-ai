@@ -53,10 +53,58 @@ describe("a real document", () => {
     expect(out).not.toContain("Sample data");
   });
 
-  it("shows no findings or Urdu section when there are none", () => {
+  it("shows an Urdu explanation from the extracted amount and due date", () => {
     const out = html(base);
     expect(out).not.toContain("Ghalat charge");
-    expect(out).not.toContain('lang="ur"');
+    expect(out).toContain('dir="rtl" lang="ur"');
+    expect(out).toContain("05-03-2031");
+    expect(out).toContain("PKR 4,321.50");
+  });
+
+  it("shows gas fields and gas usage units for a gas document", () => {
+    const fields = { ...realFields(), energy_mmbtu: present("3.2", "MMBTU 3.2"), units: present("400", "kWh 400") };
+    const out = html({ ...base, type: "gas_bill", fields });
+    expect(out).toContain("MMBTU 3.2");
+    expect(out).toContain("ایم ایم بی ٹی یو");
+    expect(out).not.toContain("kWh");
+  });
+
+  it("offers cited questions only for a rent agreement", () => {
+    const fields = { ...realFields(), rent_amount: present("27000", "Rent 27000") };
+    const out = html({ ...base, type: "rent_agreement", fields });
+    expect(out).toContain("Ask about this agreement");
+    expect(out).toContain("PKR 27,000");
+    expect(out).toContain("Roman Urdu");
+    expect(out).not.toContain("Pay within due date");
+  });
+
+  it("renders a real API finding with its arithmetic and evidence", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({
+      ...base,
+      findings: [{
+        code: "components_sum",
+        status: "flagged",
+        severity: "problem",
+        confidence: "high",
+        title: "The charges do not add up",
+        evidence: {
+          arithmetic: "1000 + 25 = 1025",
+          items: [{ field: "meter_rent", value: "25", page: 2, quote: "Rent 25 ZZQ" }],
+          missing_fields: [],
+          not_printed_fields: ["gst"],
+        },
+      }],
+    }));
+    try {
+      const out = html(await getDocument(9));
+      expect(out).toContain("Looks wrong · high confidence");
+      expect(out).toContain("1000 + 25 = 1025");
+      expect(out).toContain("Rent 25 ZZQ");
+      expect(out).toContain("GST");
+      expect(out).toContain("درج چارجز کا مجموعہ بل کی رقم سے مختلف ہے۔");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("warns about skipped pages", () => {
@@ -104,5 +152,11 @@ describe("client parsing", () => {
   it("defaults the new keys for an older API", async () => {
     vi.stubGlobal("fetch", async () => Response.json({ id: 1, status: "processing" }));
     expect(await getDocument(1)).toMatchObject({ fields: null, findings: [], skipped_pages: 0 });
+  });
+
+  it("distinguishes an absent charge from an unreadable one", async () => {
+    const fields = { ...base.fields, gst: { ...missing("not printed"), not_printed: true } };
+    vi.stubGlobal("fetch", async () => Response.json({ ...base, fields }));
+    expect(html(await getDocument(9))).toContain("Not printed on the bill");
   });
 });

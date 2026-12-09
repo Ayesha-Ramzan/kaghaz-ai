@@ -8,7 +8,7 @@ says "ok" on partial data.
 from decimal import Decimal
 
 from kaghaz.checks.findings import Confidence, Evidence, EvidenceItem, Finding, Severity, Status
-from kaghaz.schemas.electricity import ElectricityBill
+from kaghaz.schemas.electricity import NOT_PRINTABLE_OK, ElectricityBill
 
 # Bills round each charge to the paisa and sometimes the total to the rupee, so
 # a difference of up to one rupee is rounding, not a wrong charge.
@@ -44,13 +44,24 @@ def _signed(value: Decimal) -> str:
     return f"({_text(value)})" if value < 0 else _text(value)
 
 
-def _read(bill: ElectricityBill, names) -> tuple[dict[str, Decimal], list[EvidenceItem], list[str]]:
-    """Values, evidence and the names of fields with no value or no evidence."""
+def _read(
+    bill: ElectricityBill, names, *, may_be_absent=frozenset()
+) -> tuple[dict[str, Decimal], list[EvidenceItem], list[str], list[str]]:
+    """Values, evidence, names of unreadable fields, names of not-printed fields.
+
+    Only the optional charge lines named in `may_be_absent` can be not printed;
+    for any other field the flag is ignored and the field counts as unreadable
+    (the schema already refuses it there, this is the backstop).
+    """
     values: dict[str, Decimal] = {}
     items: list[EvidenceItem] = []
     missing: list[str] = []
+    absent: list[str] = []
     for name in names:
         field = getattr(bill, name)
+        if field.not_printed and name in may_be_absent and name in NOT_PRINTABLE_OK:
+            absent.append(name)
+            continue
         if field.value is None or field.evidence is None:
             missing.append(name)
             continue
@@ -63,7 +74,7 @@ def _read(bill: ElectricityBill, names) -> tuple[dict[str, Decimal], list[Eviden
                 quote=field.evidence.quote,
             )
         )
-    return values, items, missing
+    return values, items, missing, absent
 
 
 def _finding(
@@ -75,6 +86,7 @@ def _finding(
     items: list[EvidenceItem],
     arithmetic: str = "",
     missing: list[str] | None = None,
+    absent: list[str] | None = None,
 ) -> Finding:
     return Finding(
         code=code,
@@ -82,17 +94,22 @@ def _finding(
         status=status,
         severity=severity,
         confidence=confidence,
-        evidence=Evidence(items=items, arithmetic=arithmetic, missing_fields=missing or []),
+        evidence=Evidence(
+            items=items,
+            arithmetic=arithmetic,
+            missing_fields=missing or [],
+            not_printed_fields=absent or [],
+        ),
     )
 
 
-def _unsure(code, title, items, missing, arithmetic="") -> Finding:
-    return _finding(code, title, "unsure", "info", "low", items, arithmetic, missing)
+def _unsure(code, title, items, missing, arithmetic="", absent=None) -> Finding:
+    return _finding(code, title, "unsure", "info", "low", items, arithmetic, missing, absent)
 
 
 def check_units(bill: ElectricityBill) -> Finding:
     names = ("units", "previous_reading", "present_reading")
-    v, items, missing = _read(bill, names)
+    v, items, missing, _ = _read(bill, names)
     if missing:
         return _unsure("units_match", "Units could not be checked against the readings", items, missing)
 
@@ -134,20 +151,25 @@ def check_units(bill: ElectricityBill) -> Finding:
 
 
 def check_components(bill: ElectricityBill) -> Finding:
-    v, items, missing = _read(bill, (*COMPONENTS, "amount_within_due_date"))
+    # Only the charge lines a bill may lack can be absent; energy charges and the
+    # amount payable are always required.
+    v, items, missing, absent = _read(
+        bill, (*COMPONENTS, "amount_within_due_date"), may_be_absent=NOT_PRINTABLE_OK
+    )
     known = sum((v[n] for n in COMPONENTS if n in v), Decimal(0))
     terms = " + ".join(_signed(v[n]) for n in COMPONENTS if n in v) or "0"
+    assumed = "".join(f"; {n} not printed, counted as 0" for n in absent)
 
     if missing:
         arithmetic = ""
         if "amount_within_due_date" in v:
             arithmetic = (
-                f"the readable charges sum to {_text(known)} ({terms}); "
+                f"the readable charges sum to {_text(known)} ({terms}){assumed}; "
                 f"the bill's amount within the due date is {_text(v['amount_within_due_date'])}, "
                 f"a gap of {_text(v['amount_within_due_date'] - known)}"
             )
         return _unsure(
-            "components_sum", "The charges could not be added up", items, missing, arithmetic
+            "components_sum", "The charges could not be added up", items, missing, arithmetic, absent
         )
 
     total = v["amount_within_due_date"]
@@ -156,28 +178,37 @@ def check_components(bill: ElectricityBill) -> Finding:
         # 0 = 0 holds, but a bill with nothing to pay is more likely a failed read.
         return _unsure(
             "components_sum", "Every charge on the bill reads as zero", items, [],
-            "all charges and the amount payable are 0",
+            "all charges and the amount payable are 0", absent,
         )
-    arithmetic = f"{_text(known)} = {terms}; the bill's amount within the due date is {_text(total)}"
+    arithmetic = f"{_text(known)} = {terms}{assumed}; the bill's amount within the due date is {_text(total)}"
+    # A "not printed" claim is the model's and cannot be checked against a quote,
+    # so an "ok" that leans on one has less confidence, and a mismatch that leans
+    # on one is "unsure", never "flagged".
+    confidence = "medium" if absent else "high"
     if abs(difference) <= MONEY_TOLERANCE:
         return _finding(
-            "components_sum", "The charges add up to the amount payable", "ok", "info", "high",
-            items, arithmetic,
+            "components_sum", "The charges add up to the amount payable", "ok", "info", confidence,
+            items, arithmetic, None, absent,
         )
     side = "more" if difference > 0 else "less"
+    arithmetic += f"; the bill asks for {_text(abs(difference))} {side} than its charges add up to"
+    if absent:
+        # The gap is either a wrong charge or a charge wrongly called absent, and
+        # the arithmetic cannot tell which. Not enough to accuse the bill.
+        return _unsure(
+            "components_sum", "The charges do not add up, and a charge was assumed absent",
+            items, [],
+            arithmetic + "; a charge counted as not printed may be on the bill after all",
+            absent,
+        )
     return _finding(
-        "components_sum",
-        "The charges do not add up to the amount payable",
-        "flagged",
-        "problem",
-        "high",
-        items,
-        f"{arithmetic}; the bill asks for {_text(abs(difference))} {side} than its charges add up to",
+        "components_sum", "The charges do not add up to the amount payable", "flagged",
+        "problem", "high", items, arithmetic,
     )
 
 
 def check_surcharge(bill: ElectricityBill) -> Finding:
-    v, items, missing = _read(bill, ("amount_within_due_date", "amount_after_due_date"))
+    v, items, missing, _ = _read(bill, ("amount_within_due_date", "amount_after_due_date"))
     title = "The late payment surcharge could not be checked"
     if missing:
         return _unsure("late_surcharge", title, items, missing)
@@ -209,7 +240,9 @@ def check_surcharge(bill: ElectricityBill) -> Finding:
 
 
 def check_arrears(bill: ElectricityBill) -> Finding | None:
-    v, items, missing = _read(bill, ("arrears",))
+    v, items, missing, absent = _read(bill, ("arrears",), may_be_absent=NOT_PRINTABLE_OK)
+    if absent:
+        return None  # no arrears line: nothing to explain, like a zero balance
     if missing:
         return _unsure("arrears_present", "Previous arrears could not be read", items, missing)
     arrears = v["arrears"]
