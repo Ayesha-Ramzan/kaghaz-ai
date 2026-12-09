@@ -1,0 +1,8 @@
+@import "tailwindcss";
+
+/* Nastaliq stacks diagonally: it needs tall lines or the glyphs collide. */
+.urdu {
+  font-family: var(--font-urdu), serif;
+  font-size: 1.125rem;
+  line-height: 2.4;
+}
