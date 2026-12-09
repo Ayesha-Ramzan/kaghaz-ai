@@ -1,0 +1,86 @@
+{
+  "_comment": "Machine-readable source of truth for the agent team. Ownership entries ending in '/' are directory prefixes; anything else is an exact file path. A path owned by nobody is orchestrator-owned.",
+  "base_branch": "main",
+  "orchestrator": {
+    "session_name": "orchestrator",
+    "persona": ".claude/team/personas/orchestrator.md",
+    "owns": [
+      "CLAUDE.md",
+      ".claude/",
+      "kb/",
+      "docs/",
+      "README.md",
+      "PLAN.md",
+      ".gitignore",
+      "docker-compose.yml",
+      ".env.example",
+      "pyproject.toml",
+      ".github/pull_request_template.md",
+      ".github/ISSUE_TEMPLATE/"
+    ]
+  },
+  "agents": {
+    "extract": {
+      "branch": "agent/extract",
+      "persona": ".claude/team/personas/extract.md",
+      "label": "agent:extract",
+      "summary": "Document pipeline: OCR/vision-LLM extraction into typed schemas per document type, Urdu explanations, bill consistency checks",
+      "owns": [
+        "kaghaz/extract/",
+        "kaghaz/schemas/",
+        "kaghaz/checks/",
+        "kaghaz/llm.py",
+        "tests/extract/",
+        "kb/modules/extract.md"
+      ]
+    },
+    "api": {
+      "branch": "agent/api",
+      "persona": ".claude/team/personas/api.md",
+      "label": "agent:api",
+      "summary": "FastAPI backend, Paperless-ngx client and sync, database, reminders scheduler and Telegram/email delivery, auth",
+      "owns": [
+        "kaghaz/api/",
+        "kaghaz/paperless/",
+        "kaghaz/reminders/",
+        "kaghaz/db/",
+        "kaghaz/config.py",
+        "kaghaz/__init__.py",
+        "migrations/",
+        "tests/api/",
+        "kb/modules/api.md"
+      ]
+    },
+    "web": {
+      "branch": "agent/web",
+      "persona": ".claude/team/personas/web.md",
+      "label": "agent:web",
+      "summary": "Next.js frontend: upload, document view, Urdu (RTL) explanation, issues list, reminders settings",
+      "owns": [
+        "web/",
+        "tests/web/",
+        "kb/modules/web.md"
+      ]
+    },
+    "evals": {
+      "branch": "agent/evals",
+      "persona": ".claude/team/personas/evals.md",
+      "label": "agent:evals",
+      "summary": "Evaluation dataset (redacted bills + ground truth labels), labeling tool, eval harness and reports, CI",
+      "owns": [
+        "evals/",
+        "tests/evals/",
+        ".github/workflows/",
+        "kb/modules/evals.md"
+      ]
+    }
+  },
+  "frozen": {
+    "paths": []
+  },
+  "models": {
+    "_comment": "Agents run Sonnet at effort medium (start-agent.sh enforces it); the orchestrator runs Opus.",
+    "orchestrator": "opus",
+    "agent_default": "sonnet"
+  }
+}

@@ -1,0 +1,14 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+web/.next/
+web/out/
+.claude/worktrees/
+.claude/team/state/
+.claude/team/runtime/
+.claude/settings.local.json
+data/
+evals/raw/
+*.sqlite3
