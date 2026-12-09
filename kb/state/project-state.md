@@ -8,6 +8,6 @@ updated: 2026-12-09
 - Phase: **M0 skeleton** (see PLAN.md §4).
 - Done: repo + team workflow + plan; #1 extract schema + LLM wrapper (PR #5); #2 api skeleton + Paperless client (PR #6); #3 evals: redaction tool, label format, 10 synthetic bills, stub eval runner, CI (PR #7); #4 web: Next.js upload + Urdu document page with sample/mock mode (PR #8).
 - In flight: nothing.
-- Next up: root `.gitignore` `data/` -> `/data/` (evals follow-up); API endpoints for extracted fields/findings (web needs them); PDF page rendering for the vision model (follow-up from #5/#6); wire upload → extract.
+- Next up: API endpoints for extracted fields/findings (web needs them); PDF page rendering for the vision model (follow-up from #5/#6); wire upload → extract.
 - Decisions: Paperless-ngx unmodified + companion service (not a fork); vision-LLM extraction; v1 "wrong charge" = consistency checks with evidence; Telegram reminders first; electricity bills first.
 - Owner to provide: real bills for the eval set (with consent), API key in `.env`, Telegram bot token.
