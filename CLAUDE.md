@@ -20,7 +20,7 @@ The owner writes Roman Urdu: reply in simple Roman Urdu with a clear recommendat
 
 ## Architecture in one breath
 
-Paperless-ngx runs **unmodified** in Docker (storage, OCR, search). Our FastAPI service (`kaghaz/api`) uploads documents to Paperless, then the extract pipeline (`kaghaz/extract`: classify → typed schema → checks → Urdu explanation) reads the page image with a vision LLM plus the OCR text. Results go to our DB, keyed by the Paperless document id. Reminders go out via Telegram and email. The Next.js UI lives in `web/`, and evals live in `evals/`.
+Paperless-ngx runs **unmodified** in Docker (storage, OCR, search). Our FastAPI service (`kaghaz/api`) uploads documents to Paperless, then the extract pipeline (`kaghaz/extract`: classify → typed schema → checks → Urdu explanation) reads the page image with a vision LLM plus the OCR text. Results go to our DB, keyed by the Paperless document id. Reminders go out via Discord and email. The Next.js UI lives in `web/`, and evals live in `evals/`.
 
 ## Hard-won knowledge
 
