@@ -6,13 +6,45 @@ updated: 2026-12-09
 # Module: api
 
 ## Code map
-(empty: filled in by the first task)
+- `kaghaz/config.py`: `Settings` (env + `.env`), `get_settings()`.
+- `kaghaz/api/main.py`: `create_app()`, routes, bearer auth, body-size limit, `finish_ingest` (background OCR wait, resumed at startup).
+- `kaghaz/paperless/client.py`: `PaperlessClient` (REST API v10) and typed errors.
+- `kaghaz/db/`: `Document` model, `make_sessionmaker()`.
+- `migrations/`: Alembic (`alembic.ini` lives inside it).
+- `tests/api/`: fake Paperless with respx (`conftest.py`).
+
+## Run
+- `.venv/bin/alembic -c migrations/alembic.ini upgrade head` (required before first start)
+- `.venv/bin/uvicorn --factory kaghaz.api.main:create_app`
 
 ## Public interfaces
-(none yet)
+
+### HTTP contract (for web)
+All routes except `/health` need `Authorization: Bearer <KAGHAZ_API_TOKEN>`. There is no CORS setup: call the API from the Next.js server so the token never reaches the browser.
+
+| Route | Success | Errors |
+|---|---|---|
+| `GET /health` | 200 `{"status":"ok"}` | |
+| `POST /documents` (multipart field `file`; pdf, jpg, png; max 10 MiB) | 202 Document | 401, 411, 413, 415, 422 (no `file`), 502 (Paperless), 503 (token unset) |
+| `GET /documents/{id}` | 200 Document | 401, 404, 503 |
+
+Document:
+```json
+{"id": 1, "paperless_id": null, "type": null, "status": "processing", "error": null, "created_at": "2026-12-09T10:00:00Z"}
+```
+- `status`: `processing` → `ready` | `failed`. Poll `GET /documents/{id}` while `processing`.
+- `error` (only when `failed`): `ocr_failed`, `ocr_timeout`, `duplicate`, `paperless_error`, `internal_error`.
+- `paperless_id` is set when `ready`. `type` stays null until extraction is wired in.
+
+### Python
+`PaperlessClient`: `upload(content, filename, content_type) -> task_id`, `wait_task(task_id, timeout=, interval=) -> doc_id`, `get_document(id)`, `download(id)` (original file), `set_custom_fields(id, {field_id: value})`.
 
 ## Verify
 - `.venv/bin/python -m pytest tests/api -q`
 - `.venv/bin/python -m compileall -q kaghaz/`
 
 ## Gotchas
+- `/api/tasks/` in API v10 is paginated and reports the new id in `result_data.document_id`; v9 differs, so the version is pinned. Needs Paperless-ngx 3.x. Not yet checked against a live server (status casing is compared case-insensitively).
+- `.venv` is shared with the main checkout, where `kaghaz` is installed editable. `python -m pytest` from the worktree imports the worktree's code; a bare `pytest` may not.
+- `ocr_timeout` is final: if Paperless finishes later, the record stays `failed`.
+- Resume at startup assumes a single server process.
