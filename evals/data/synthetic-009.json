@@ -1,0 +1,26 @@
+{
+  "id": "synthetic-009",
+  "doc_type": "electricity_bill",
+  "synthetic": true,
+  "image": "synthetic-009.png",
+  "fields": {
+    "company": "FESCO",
+    "reference_number": "00 00000 0000008",
+    "consumer_number": "TEST-000008",
+    "billing_month": "2026-09",
+    "issue_date": "2026-09-09",
+    "due_date": "2026-09-24",
+    "units": "459",
+    "previous_reading": "50200",
+    "present_reading": "50659",
+    "energy_charges": "11282.22",
+    "fpa": "-679.32",
+    "gst": "2030.80",
+    "electricity_duty": "169.23",
+    "tv_fee": "35.00",
+    "meter_rent": "25.00",
+    "arrears": null,
+    "amount_within_due_date": "12862.93",
+    "amount_after_due_date": "14149.22"
+  }
+}

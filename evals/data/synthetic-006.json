@@ -1,0 +1,26 @@
+{
+  "id": "synthetic-006",
+  "doc_type": "electricity_bill",
+  "synthetic": true,
+  "image": "synthetic-006.png",
+  "fields": {
+    "company": "LESCO",
+    "reference_number": "00 00000 0000005",
+    "consumer_number": null,
+    "billing_month": "2026-06",
+    "issue_date": "2026-06-12",
+    "due_date": "2026-06-27",
+    "units": "341",
+    "previous_reading": "47993",
+    "present_reading": "48334",
+    "energy_charges": "12323.74",
+    "fpa": "-1094.61",
+    "gst": "2218.27",
+    "electricity_duty": "184.86",
+    "tv_fee": "35.00",
+    "meter_rent": null,
+    "arrears": "652.07",
+    "amount_within_due_date": "14319.33",
+    "amount_after_due_date": "15751.26"
+  }
+}

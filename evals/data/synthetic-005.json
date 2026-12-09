@@ -1,0 +1,26 @@
+{
+  "id": "synthetic-005",
+  "doc_type": "electricity_bill",
+  "synthetic": true,
+  "image": "synthetic-005.png",
+  "fields": {
+    "company": "MEPCO",
+    "reference_number": "00 00000 0000004",
+    "consumer_number": "TEST-000004",
+    "billing_month": "2026-05",
+    "issue_date": "2026-05-09",
+    "due_date": "2026-05-24",
+    "units": "390",
+    "previous_reading": "14522",
+    "present_reading": "14912",
+    "energy_charges": "14340.30",
+    "fpa": "982.80",
+    "gst": "2581.25",
+    "electricity_duty": "215.10",
+    "tv_fee": "35.00",
+    "meter_rent": "25.00",
+    "arrears": null,
+    "amount_within_due_date": "18179.45",
+    "amount_after_due_date": "19997.40"
+  }
+}
