@@ -4,11 +4,13 @@ import logging
 from decimal import Decimal
 
 import pytest
-from bills import CONSISTENT, consistent_bill, make_bill
+from bills import CONSISTENT, NOT_PRINTED, consistent_bill, make_bill
+from pydantic import ValidationError
 
 from kaghaz.checks import MONEY_TOLERANCE, SURCHARGE_MAX_PCT, Finding, run_checks
 from kaghaz.checks.electricity import COMPONENTS
 from kaghaz.schemas import ElectricityBill
+from kaghaz.schemas.electricity import NOT_PRINTABLE_OK
 
 
 def by_code(bill):
@@ -126,6 +128,94 @@ def test_a_missing_component_cannot_make_the_sum_ok_or_flagged():
     assert "a gap of" in f.evidence.arithmetic
 
 
+# --- charges not printed on the bill ---
+
+
+def test_billing_month_survives_a_json_round_trip():
+    bill = make_bill(billing_month="NOV 26")
+    stored = bill.model_dump(mode="json")
+    assert stored["billing_month"]["value"] == "2026-11-01"
+    assert ElectricityBill.model_validate(stored).billing_month.value == bill.billing_month.value
+
+
+def test_a_bill_without_a_meter_rent_line_is_ok():
+    # synthetic-001 style: no meter rent printed, total = the other charges.
+    bill = consistent_bill(meter_rent=NOT_PRINTED, amount_within_due_date="18259.09")
+    f = by_code(bill)["components_sum"]
+    assert f.status == "ok"
+    assert f.confidence == "medium"  # leans on the model's claim of absence
+    assert f.evidence.not_printed_fields == ["meter_rent"]
+    assert "meter_rent not printed, counted as 0" in f.evidence.arithmetic
+    assert f.evidence.missing_fields == []
+    assert "meter_rent" not in {i.field for i in f.evidence.items}  # no quote for an absence
+
+
+def test_several_not_printed_lines_are_all_counted_as_zero():
+    bill = consistent_bill(
+        meter_rent=NOT_PRINTED, tv_fee=NOT_PRINTED, arrears=NOT_PRINTED,
+        amount_within_due_date="18224.09",
+    )
+    f = by_code(bill)["components_sum"]
+    assert f.status == "ok"
+    assert f.evidence.not_printed_fields == ["tv_fee", "meter_rent", "arrears"]
+
+
+def test_unreadable_meter_rent_is_still_unsure():
+    f = by_code(consistent_bill(meter_rent=None, amount_within_due_date="18259.09"))["components_sum"]
+    assert f.status == "unsure"
+    assert f.evidence.missing_fields == ["meter_rent"]
+
+
+def test_unreadable_and_not_printed_together_stay_unsure_and_report_both():
+    bill = consistent_bill(tv_fee=NOT_PRINTED, meter_rent=None, amount_within_due_date="18249.09")
+    f = by_code(bill)["components_sum"]
+    assert f.status == "unsure"
+    assert f.evidence.missing_fields == ["meter_rent"]
+    assert f.evidence.not_printed_fields == ["tv_fee"]
+    assert "tv_fee not printed, counted as 0" in f.evidence.arithmetic
+
+
+def test_a_gap_that_relies_on_not_printed_lines_is_unsure_not_flagged():
+    # A wrongly "absent" charge would explain the gap, so do not accuse the bill.
+    f = by_code(consistent_bill(meter_rent=NOT_PRINTED))["components_sum"]  # total still includes 25
+    assert f.status == "unsure"
+    assert f.evidence.not_printed_fields == ["meter_rent"]
+    assert "25.00 more" in f.evidence.arithmetic
+    assert "may be on the bill after all" in f.evidence.arithmetic
+
+
+def test_a_stored_bill_loads_back_exactly():
+    bill = consistent_bill(meter_rent=NOT_PRINTED, arrears="12.50", fpa="-120.50")
+    stored = json.loads(json.dumps(bill.model_dump(mode="json")))
+    assert ElectricityBill.model_validate(stored) == bill
+    assert run_checks(ElectricityBill.model_validate(stored)) == run_checks(bill)
+
+
+def test_a_mismatch_with_everything_printed_is_still_a_problem():
+    f = by_code(consistent_bill(amount_within_due_date="19284.09"))["components_sum"]
+    assert (f.severity, f.confidence) == ("problem", "high")
+    assert f.evidence.not_printed_fields == []
+
+
+def test_not_printed_arrears_have_nothing_to_explain():
+    assert "arrears_present" not in by_code(consistent_bill(arrears=NOT_PRINTED, amount_within_due_date="18284.09"))
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["energy_charges", "amount_within_due_date", "amount_after_due_date", "units",
+     "previous_reading", "present_reading", "due_date", "company"],
+)
+def test_required_fields_reject_not_printed(name):
+    with pytest.raises(ValidationError):
+        consistent_bill(**{name: NOT_PRINTED})
+
+
+def test_every_charge_that_may_be_absent_is_a_component_or_arrears():
+    assert NOT_PRINTABLE_OK <= set(COMPONENTS)
+    assert "energy_charges" not in NOT_PRINTABLE_OK
+
+
 def test_an_unreadable_value_with_evidence_counts_as_missing():
     data = {n: {"missing_reason": "x"} for n in ElectricityBill.model_fields}
     data["energy_charges"] = {
@@ -239,7 +329,10 @@ def label_bills():
     for path in sorted(glob.glob("evals/data/synthetic-*.json")):
         with open(path) as handle:
             fields = json.load(handle)["fields"]
-        yield path, make_bill(**{k: v for k, v in fields.items() if k in CONSISTENT})
+        # In the synthetic images a null charge line is one the bill does not have.
+        values = {k: v for k, v in fields.items() if k in CONSISTENT}
+        values = {k: (NOT_PRINTED if v is None and k in NOT_PRINTABLE_OK else v) for k, v in values.items()}
+        yield path, make_bill(**values)
 
 
 def test_the_ten_synthetic_labels_have_no_flagged_check():
@@ -250,3 +343,5 @@ def test_the_ten_synthetic_labels_have_no_flagged_check():
         # arrears_present is an explanation (info), not a wrong charge
         flagged = [f for f in flagged if f[0] != "arrears_present"]
         assert flagged == [], path
+        # The labels' charges really add up, now that absent lines count as 0.
+        assert by_code(bill)["components_sum"].status == "ok", path

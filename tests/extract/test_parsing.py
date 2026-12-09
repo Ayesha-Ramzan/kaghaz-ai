@@ -50,7 +50,7 @@ def test_parse_date_rejects(raw):
         parse_date(raw)
 
 
-@pytest.mark.parametrize("raw", ["NOV 26", "Nov-2026", "November 2026", "11/2026", "NOV'26"])
+@pytest.mark.parametrize("raw", ["NOV 26", "Nov-2026", "November 2026", "11/2026", "NOV'26", "2026-11", "2026-11-01", "2026-11-30"])
 def test_parse_month(raw):
     assert parse_month(raw) == date(2026, 11, 1)
 
@@ -74,3 +74,23 @@ def test_parse_quantity():
 def test_field_requires_value_with_evidence_or_reason(kwargs):
     with pytest.raises(ValidationError):
         Field[str](**kwargs)
+
+
+def test_not_printed_field_has_no_value_or_evidence():
+    field = Field[str](not_printed=True)
+    assert field.value is None and field.evidence is None
+    with pytest.raises(ValidationError):
+        Field[str](not_printed=True, value="x", evidence=Evidence(page=1, quote="x"))
+    with pytest.raises(ValidationError):
+        Field[str](not_printed=True, evidence=Evidence(page=1, quote="x"))
+
+
+def test_stored_fields_without_the_new_key_still_load():
+    old = {"value": None, "evidence": None, "missing_reason": "not read"}
+    assert Field[str].model_validate(old).not_printed is False
+    # The JSON of an ordinary field is unchanged; the key appears only when true.
+    assert "not_printed" not in Field[str](missing_reason="x").model_dump(mode="json")
+    assert "not_printed" not in Field[str](missing_reason="x").model_dump()
+    new = Field[str](not_printed=True).model_dump(mode="json")
+    assert new["not_printed"] is True
+    assert Field[str].model_validate(new) == Field[str](not_printed=True)

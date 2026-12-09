@@ -20,12 +20,17 @@ CONSISTENT = {
 }
 
 
+NOT_PRINTED = "<not printed>"
+
+
 def make_bill(**values):
-    """Fields not given are missing; pass None to make one missing explicitly."""
+    """Fields not given are unreadable; pass NOT_PRINTED for a line the bill lacks."""
     data = {}
     for name in ElectricityBill.model_fields:
         value = values.get(name)
-        if value is None:
+        if value == NOT_PRINTED:
+            data[name] = {"not_printed": True}
+        elif value is None:
             data[name] = {"missing_reason": "not read"}
         else:
             data[name] = {
