@@ -21,6 +21,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 
+from kaghaz.checks import run_checks
 from kaghaz.config import Settings, get_settings
 from kaghaz.db import Document, DocumentStatus, make_sessionmaker
 from kaghaz.extract import RenderError, extract_document
@@ -57,9 +58,15 @@ class DocumentOut(BaseModel):
     created_at: datetime
     # Each field is {value, evidence: {page, quote}, missing_reason}; null until ready.
     fields: dict[str, dict] | None = None
-    # Always empty until the checks module exists.
+    # One entry per check (code, severity, status, confidence, title, evidence);
+    # empty while processing and for rows from before checks existed.
     findings: list[dict] = []
     skipped_pages: int = 0
+
+    @field_validator("findings", mode="before")
+    @classmethod
+    def no_findings_yet(cls, value: list | None) -> list:
+        return value or []
 
     @field_validator("created_at")
     @classmethod
@@ -94,7 +101,7 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
     with app.state.sessions() as session:
         task_id = session.get_one(Document, document_id).paperless_task_id
 
-    fields, skipped, error = None, 0, None
+    fields, findings, skipped, error = None, [], 0, None
     try:
         with app.state.sessions() as session:
             doc_id = session.get_one(Document, document_id).paperless_id
@@ -107,7 +114,7 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
             # Saved before extraction so a restart resumes at extraction, not OCR.
             with app.state.sessions.begin() as session:
                 session.get_one(Document, document_id).paperless_id = doc_id
-        fields, skipped = await extract_from_paperless(app, doc_id)
+        fields, findings, skipped = await extract_from_paperless(app, doc_id)
     except PaperlessTaskTimeout:
         error = "ocr_timeout"
     except PaperlessTaskFailed as exc:
@@ -130,12 +137,13 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
             document.status = DocumentStatus.READY
             document.type = DOCUMENT_TYPE
             document.fields = fields
+            document.findings = findings
             document.skipped_pages = skipped
     log.info("document %s ingest finished: %s", document_id, error or "ready")
 
 
-async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, int]:
-    """Read the bill; returns the JSON-ready fields and the unread page count."""
+async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, list[dict], int]:
+    """Read the bill; returns JSON-ready fields and findings, and the unread page count."""
     paperless: PaperlessClient = app.state.paperless
     document = await paperless.get_document(doc_id)
     original = await paperless.download(doc_id)
@@ -152,7 +160,13 @@ async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, int]:
         # document's content. Only these calls can raise ValueError for a bad
         # document; a malformed Paperless reply stays "internal_error".
         raise ExtractFailed from None
-    return result.bill.model_dump(mode="json"), result.skipped
+    try:
+        findings = [finding.model_dump(mode="json") for finding in run_checks(result.bill)]
+    except Exception as exc:  # noqa: BLE001 - findings are a bonus, not worth losing the fields
+        # Only the class name: findings hold bill values and quotes.
+        log.error("checks crashed: %s", type(exc).__name__)
+        findings = []
+    return result.bill.model_dump(mode="json"), findings, result.skipped
 
 
 router = APIRouter(dependencies=[Depends(require_token)])

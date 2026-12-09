@@ -27,14 +27,19 @@ def task_page(status=None, **result_data):
     return httpx.Response(200, json={"count": len(results), "results": results})
 
 
-def make_bill() -> ElectricityBill:
-    """A synthetic bill: two fields present, the rest missing with a reason."""
+def make_bill(**present: str) -> ElectricityBill:
+    """A synthetic bill: two fields present, the rest missing with a reason.
+
+    Keyword arguments add or replace fields; the value doubles as its own quote.
+    """
     fields = {name: {"missing_reason": "not on the bill"} for name in ElectricityBill.model_fields}
     fields["company"] = {"value": "SYNTHCO", "evidence": {"page": 1, "quote": "SYNTHCO"}}
     fields["amount_within_due_date"] = {
         "value": "Rs. 12,345.50",
         "evidence": {"page": 1, "quote": "Rs. 12,345.50"},
     }
+    for name, value in present.items():
+        fields[name] = {"value": value, "evidence": {"page": 1, "quote": value}}
     return ElectricityBill.model_validate(fields)
 
 
@@ -45,12 +50,13 @@ class FakeExtract:
         self.calls = []
         self.raises = None
         self.skipped = 0
+        self.bill = make_bill()
 
     def __call__(self, content, content_type, ocr_text):
         self.calls.append((content, content_type, ocr_text))
         if self.raises:
             raise self.raises
-        return DocumentExtraction(bill=make_bill(), skipped=self.skipped)
+        return DocumentExtraction(bill=self.bill, skipped=self.skipped)
 
 
 @pytest.fixture(autouse=True)
