@@ -1,0 +1,263 @@
+{
+  "$defs": {
+    "LabelFields": {
+      "additionalProperties": false,
+      "properties": {
+        "company": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Company"
+        },
+        "reference_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reference Number"
+        },
+        "consumer_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Consumer Number"
+        },
+        "billing_month": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Billing Month"
+        },
+        "issue_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Issue Date"
+        },
+        "due_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Due Date"
+        },
+        "units": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Units"
+        },
+        "previous_reading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Reading"
+        },
+        "present_reading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Present Reading"
+        },
+        "energy_charges": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Energy Charges"
+        },
+        "fpa": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fpa"
+        },
+        "gst": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gst"
+        },
+        "electricity_duty": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Electricity Duty"
+        },
+        "tv_fee": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tv Fee"
+        },
+        "meter_rent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Meter Rent"
+        },
+        "arrears": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Arrears"
+        },
+        "amount_within_due_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Amount Within Due Date"
+        },
+        "amount_after_due_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Amount After Due Date"
+        }
+      },
+      "required": [
+        "company",
+        "reference_number",
+        "consumer_number",
+        "billing_month",
+        "issue_date",
+        "due_date",
+        "units",
+        "previous_reading",
+        "present_reading",
+        "energy_charges",
+        "fpa",
+        "gst",
+        "electricity_duty",
+        "tv_fee",
+        "meter_rent",
+        "arrears",
+        "amount_within_due_date",
+        "amount_after_due_date"
+      ],
+      "title": "LabelFields",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One document's ground truth. null means \"not readable on the image\".",
+  "properties": {
+    "id": {
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "doc_type": {
+      "const": "electricity_bill",
+      "title": "Doc Type",
+      "type": "string"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "image": {
+      "title": "Image",
+      "type": "string"
+    },
+    "fields": {
+      "$ref": "#/$defs/LabelFields"
+    }
+  },
+  "required": [
+    "id",
+    "doc_type",
+    "synthetic",
+    "image",
+    "fields"
+  ],
+  "title": "Label",
+  "type": "object"
+}
