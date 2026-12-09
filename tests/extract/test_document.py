@@ -17,9 +17,11 @@ def sent(client):
 
 def test_pdf_pages_and_ocr_text_reach_the_model(wire):
     client = FakeClient(reply(json.dumps(wire)))
-    bill = extract_document(
+    result = extract_document(
         make_pdf((200, 300), (200, 300)), "application/pdf", "OCR-TEXT-MARKER", client=client
     )
+    bill = result.bill
+    assert result.skipped == 0
     images, texts = sent(client)
     assert len(images) == 2
     assert all(i["source"]["media_type"] == "image/png" for i in images)
@@ -28,13 +30,25 @@ def test_pdf_pages_and_ocr_text_reach_the_model(wire):
     assert bill.company.evidence.page == 1
 
 
+def test_skipped_pages_reach_the_caller(wire):
+    client = FakeClient(reply(json.dumps(wire)))
+    result = extract_document(
+        make_pdf(*[(200, 200)] * 6), "application/pdf", "ocr", client=client
+    )
+    images, _ = sent(client)
+    assert len(images) == 4
+    assert result.skipped == 2
+    assert result.bill.company.value == "LESCO"
+
+
 @pytest.mark.parametrize(
     ("fmt", "content_type"),
     [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("JPEG", "Image/JPEG; charset=binary")],
 )
 def test_images_go_in_as_one_page(wire, fmt, content_type):
     client = FakeClient(reply(json.dumps(wire)))
-    extract_document(image_bytes(fmt), content_type, "ocr", client=client)
+    result = extract_document(image_bytes(fmt), content_type, "ocr", client=client)
+    assert result.skipped == 0
     images, _ = sent(client)
     assert len(images) == 1
     assert base64.b64decode(images[0]["source"]["data"]).startswith(b"\x89PNG")
