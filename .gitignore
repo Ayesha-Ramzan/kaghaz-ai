@@ -9,6 +9,6 @@ web/out/
 .claude/team/state/
 .claude/team/runtime/
 .claude/settings.local.json
-data/
+/data/
 evals/raw/
 *.sqlite3
