@@ -34,6 +34,8 @@ class Evidence(BaseModel):
     # Names of the fields that were missing or unreadable (names only: the
     # model's free-text reasons are untrusted and are not copied).
     missing_fields: list[str] = []
+    # Charge lines the bill does not have; they were counted as 0 in the arithmetic.
+    not_printed_fields: list[str] = []
 
 
 class Finding(BaseModel):
