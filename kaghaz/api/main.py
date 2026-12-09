@@ -23,6 +23,8 @@ from sqlalchemy import select
 
 from kaghaz.config import Settings, get_settings
 from kaghaz.db import Document, DocumentStatus, make_sessionmaker
+from kaghaz.extract import RenderError, extract_document
+from kaghaz.llm import LLMError
 from kaghaz.paperless import (
     PaperlessClient,
     PaperlessError,
@@ -38,6 +40,8 @@ FILE_TYPES = (
     (b"\xff\xd8\xff", "jpg", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
 )
+# The only type extract reads for now.
+DOCUMENT_TYPE = "electricity_bill"
 # Room for multipart boundaries and headers around the file itself.
 MULTIPART_OVERHEAD = 64 * 1024
 
@@ -51,6 +55,11 @@ class DocumentOut(BaseModel):
     status: DocumentStatus
     error: str | None
     created_at: datetime
+    # Each field is {value, evidence: {page, quote}, missing_reason}; null until ready.
+    fields: dict[str, dict] | None = None
+    # Always empty until the checks module exists.
+    findings: list[dict] = []
+    skipped_pages: int = 0
 
     @field_validator("created_at")
     @classmethod
@@ -75,25 +84,38 @@ def require_token(
         raise HTTPException(401, "Invalid or missing token", {"WWW-Authenticate": "Bearer"})
 
 
+class ExtractFailed(Exception):
+    """The document could not be read as a bill (carries no detail on purpose)."""
+
+
 async def finish_ingest(app: FastAPI, document_id: int) -> None:
     """Wait for Paperless to consume the upload and record the outcome."""
     settings: Settings = app.state.settings
     with app.state.sessions() as session:
         task_id = session.get_one(Document, document_id).paperless_task_id
 
-    doc_id, error = None, None
+    fields, skipped, error = None, 0, None
     try:
-        doc_id = await app.state.paperless.wait_task(
-            task_id,
-            timeout=settings.ocr_timeout_seconds,
-            interval=settings.ocr_poll_seconds,
-        )
+        with app.state.sessions() as session:
+            doc_id = session.get_one(Document, document_id).paperless_id
+        if doc_id is None:
+            doc_id = await app.state.paperless.wait_task(
+                task_id,
+                timeout=settings.ocr_timeout_seconds,
+                interval=settings.ocr_poll_seconds,
+            )
+            # Saved before extraction so a restart resumes at extraction, not OCR.
+            with app.state.sessions.begin() as session:
+                session.get_one(Document, document_id).paperless_id = doc_id
+        fields, skipped = await extract_from_paperless(app, doc_id)
     except PaperlessTaskTimeout:
         error = "ocr_timeout"
     except PaperlessTaskFailed as exc:
         error = "duplicate" if exc.duplicate_of else "ocr_failed"
     except PaperlessError:
         error = "paperless_error"
+    except ExtractFailed:
+        error = "extract_failed"
     except Exception as exc:  # noqa: BLE001 - a document must never stay "processing"
         # Only the class name: a parsing error message can quote document text.
         log.error("ingest of document %s crashed: %s", document_id, type(exc).__name__)
@@ -101,10 +123,36 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
 
     with app.state.sessions.begin() as session:
         document = session.get_one(Document, document_id)
-        document.paperless_id = doc_id
         document.error = error
-        document.status = DocumentStatus.FAILED if error else DocumentStatus.READY
+        if error:
+            document.status = DocumentStatus.FAILED
+        else:
+            document.status = DocumentStatus.READY
+            document.type = DOCUMENT_TYPE
+            document.fields = fields
+            document.skipped_pages = skipped
     log.info("document %s ingest finished: %s", document_id, error or "ready")
+
+
+async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, int]:
+    """Read the bill; returns the JSON-ready fields and the unread page count."""
+    paperless: PaperlessClient = app.state.paperless
+    document = await paperless.get_document(doc_id)
+    original = await paperless.download(doc_id)
+    # The SDK call is synchronous and slow; keep it off the event loop.
+    try:
+        result = await asyncio.to_thread(
+            extract_document,
+            original.content,
+            document.mime_type or original.content_type,
+            document.content,
+        )
+    except (RenderError, ValueError, LLMError):
+        # Not chained and not logged: the message can come from parsing the
+        # document's content. Only these calls can raise ValueError for a bad
+        # document; a malformed Paperless reply stays "internal_error".
+        raise ExtractFailed from None
+    return result.bill.model_dump(mode="json"), result.skipped
 
 
 router = APIRouter(dependencies=[Depends(require_token)])
