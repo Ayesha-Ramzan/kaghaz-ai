@@ -99,5 +99,8 @@ def parse_month(raw: object) -> date:
         return _plausible(raw.replace(day=1))
     if not isinstance(raw, str):
         raise ValueError("month must be a string or date")
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw.strip()):
+        # What model_dump writes: a stored bill must load back.
+        return _plausible(parse_date(raw).replace(day=1))
     text = " ".join(re.sub(r"[-./,']", " ", raw).split())
     return _parse_with(text, _MONTH_FORMATS)

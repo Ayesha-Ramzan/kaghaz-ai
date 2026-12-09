@@ -2,7 +2,7 @@
 
 from typing import Generic, Self, TypeVar
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer, model_validator
 from pydantic import Field as PydanticField
 
 T = TypeVar("T")
@@ -26,10 +26,26 @@ class Field(BaseModel, Generic[T]):
     value: T | None = None
     evidence: Evidence | None = None
     missing_reason: str | None = None
+    # The document has no such line (as opposed to "could not be read"). Absence
+    # has no quote, so there is no evidence. Defaults to False so rows stored
+    # before this key existed still load.
+    not_printed: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_default_not_printed(self, handler: SerializerFunctionWrapHandler) -> dict:
+        # Keep the stored/served JSON of every ordinary field exactly as it was
+        # before this key existed; consumers see "not_printed" only when true.
+        data = handler(self)
+        if not data.get("not_printed"):
+            data.pop("not_printed", None)
+        return data
 
     @model_validator(mode="after")
     def _value_or_reason(self) -> Self:
-        if self.value is None:
+        if self.not_printed:
+            if self.value is not None or self.evidence is not None:
+                raise ValueError("a not-printed field has no value and no evidence")
+        elif self.value is None:
             if not (self.missing_reason or "").strip():
                 raise ValueError("a missing value needs a missing_reason")
         elif self.evidence is None:
