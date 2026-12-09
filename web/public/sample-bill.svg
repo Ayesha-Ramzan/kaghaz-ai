@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 520" width="400" height="520" font-family="monospace" font-size="14" fill="#111">
+  <rect width="400" height="520" fill="#fff"/>
+  <text x="200" y="36" font-size="20" font-weight="bold" text-anchor="middle">SAMPLE Electric Co</text>
+  <text x="200" y="58" text-anchor="middle" fill="#b91c1c">SAMPLE — NOT A REAL BILL</text>
+  <text x="24" y="100">Reference No: 00 00000 0000000</text>
+  <text x="24" y="122">Bill month: NOV 2026</text>
+  <text x="24" y="144">Issue date: 08-12-2026</text>
+  <text x="24" y="166">Due date: 24-12-2026</text>
+  <path d="M24 184H376" stroke="#111"/>
+  <text x="24" y="208">Previous reading: 12150</text>
+  <text x="24" y="230">Present reading: 12450</text>
+  <text x="24" y="252">Units consumed: 300</text>
+  <path d="M24 270H376" stroke="#111"/>
+  <text x="24" y="294">Energy charges</text><text x="376" y="294" text-anchor="end">6,000</text>
+  <text x="24" y="316">FPA</text><text x="376" y="316" text-anchor="end">450</text>
+  <text x="24" y="338">GST</text><text x="376" y="338" text-anchor="end">1,170</text>
+  <text x="24" y="360">Electricity duty</text><text x="376" y="360" text-anchor="end">90</text>
+  <text x="24" y="382">TV fee</text><text x="376" y="382" text-anchor="end">35</text>
+  <text x="24" y="404">Meter rent</text><text x="376" y="404" text-anchor="end">25</text>
+  <text x="24" y="426">Arrears</text><text x="376" y="426" text-anchor="end">0</text>
+  <path d="M24 444H376" stroke="#111"/>
+  <text x="24" y="470" font-weight="bold">Payable within due date</text><text x="376" y="470" text-anchor="end" font-weight="bold">7,950</text>
+  <text x="24" y="494">Payable after due date</text><text x="376" y="494" text-anchor="end">8,745</text>
+</svg>
