@@ -3,8 +3,9 @@
 import asyncio
 import logging
 import secrets
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import (
@@ -23,7 +24,7 @@ from sqlalchemy import select
 
 from kaghaz.checks import run_checks
 from kaghaz.config import Settings, get_settings
-from kaghaz.db import Document, DocumentStatus, make_sessionmaker
+from kaghaz.db import Document, DocumentStatus, Reminder, make_sessionmaker
 from kaghaz.extract import RenderError, extract_document
 from kaghaz.llm import LLMError
 from kaghaz.paperless import (
@@ -32,6 +33,7 @@ from kaghaz.paperless import (
     PaperlessTaskFailed,
     PaperlessTaskTimeout,
 )
+from kaghaz.reminders import DiscordNotifier, reminder_loop
 
 log = logging.getLogger(__name__)
 
@@ -209,6 +211,25 @@ def get_document(document_id: int, request: Request):
     return document
 
 
+class ReminderOut(BaseModel):
+    """Deliberately without amounts or dates of the bill: it only shows the schedule."""
+
+    id: int
+    document_id: int
+    send_on: date
+    sent: bool
+
+
+@router.get("/reminders", response_model=list[ReminderOut])
+def list_reminders(request: Request):
+    with request.app.state.sessions() as session:
+        rows = session.scalars(select(Reminder).order_by(Reminder.send_on, Reminder.id)).all()
+    return [
+        ReminderOut(id=r.id, document_id=r.document_id, send_on=r.send_on, sent=r.sent_at is not None)
+        for r in rows
+    ]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
@@ -222,19 +243,32 @@ async def lifespan(app: FastAPI):
             select(Document.id).where(Document.status == DocumentStatus.PROCESSING)
         ).all()
     resumed = [asyncio.create_task(finish_ingest(app, document_id)) for document_id in pending]
+    webhook = settings.discord_webhook_url.get_secret_value()
+    # No webhook: reminders are still planned (visible in /reminders), just not sent.
+    app.state.notifier = DiscordNotifier(webhook) if webhook else None
+    scheduler = asyncio.create_task(
+        reminder_loop(app.state.sessions, settings, app.state.notifier, app.state.clock)
+    )
     try:
         yield
     finally:
+        scheduler.cancel()
         for task in resumed:
             task.cancel()
-        await asyncio.gather(*resumed, return_exceptions=True)
+        await asyncio.gather(scheduler, *resumed, return_exceptions=True)
+        if app.state.notifier:
+            await app.state.notifier.aclose()
         await app.state.paperless.aclose()
         app.state.sessions.kw["bind"].dispose()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, clock: Callable[[], datetime] | None = None
+) -> FastAPI:
+    """`clock` returns the current aware time; tests inject it for the reminders."""
     app = FastAPI(title="Kaghaz AI", lifespan=lifespan)
     app.state.settings = settings or get_settings()
+    app.state.clock = clock or (lambda: datetime.now(UTC))
 
     @app.middleware("http")
     async def limit_body(request: Request, call_next):
