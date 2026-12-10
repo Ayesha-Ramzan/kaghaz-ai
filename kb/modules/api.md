@@ -29,9 +29,12 @@ All routes except `/health` need `Authorization: Bearer <KAGHAZ_API_TOKEN>`. The
 | `GET /health` | 200 `{"status":"ok"}` | |
 | `POST /documents` (multipart: `file` pdf, jpg, png, max 10 MiB; optional `document_type`) | 202 Document | 401, 411, 413, 415, 422 (no `file`, unknown or unsupported type), 502 (Paperless), 503 (token unset) |
 | `GET /documents/{id}` | 200 Document | 401, 404, 503 |
+| `POST /documents/{id}/questions` (JSON `{"question": "..."}`, 1-500 characters, not blank) | 200 `{"found": true, "answer": "...", "quotes": ["..."]}` | 401, 404, 409 (not a ready rent agreement), 422, 502 (Paperless or LLM), 503 |
 | `GET /reminders` | 200 list of Reminder, by `send_on` then `id` | 401, 503 |
 
-Reminder: `{"id": 1, "document_id": 1, "send_on": "2026-12-12", "sent": false}`. It never carries amounts or bill values. `sent: false` also covers "no webhook configured", "waiting for 09:00" and "gave up after the retry cap".
+Questions: the answer is simple Urdu, quotes are the agreement's own words; `found: false` has the answer `"not found in the agreement"` and no quotes. Nothing is stored or logged.
+
+Reminder: `{"id": 1, "document_id": 1, "kind": "bill", "send_on": "2026-12-12", "sent": false}`; `kind` is `bill`, `rent` or `renewal`. It never carries amounts or bill values. `sent: false` also covers "no webhook configured", "waiting for 09:00" and "gave up after the retry cap".
 
 Document:
 ```json
@@ -42,9 +45,10 @@ Document:
 ```
 - `status`: `processing` → `ready` | `failed`. Poll `GET /documents/{id}` while `processing`. `ready` only after extraction succeeded.
 - `error` (only when `failed`): `ocr_failed`, `ocr_timeout`, `duplicate`, `paperless_error`, `extract_failed` (unreadable file, unsupported type or LLM error; the file and OCR text stay in Paperless), `internal_error`.
-- `document_type` on upload: `electricity_bill` (default, also when sent empty) or `gas_bill`. `rent_agreement` and `bank_statement` answer 422 "This document type is not supported yet" and nothing is stored (#35).
+- `document_type` on upload: `electricity_bill` (default, also when sent empty), `gas_bill`, `rent_agreement` or `bank_statement`; any other value is a 422.
+- Rent agreements have no findings. Bank findings: `statement_balance`, `statement_fees`, then `recurring_payment` per payee; evidence items with `field: "debit"` are statement rows. Debit rows themselves are not stored.
 - `paperless_id` is set once OCR is done, also when extraction then fails. `type` is the type chosen at upload, never null. A file with nothing readable of that type is `failed` / `extract_failed`.
-- `fields`: null until `ready`; then one entry per field of the type's schema (`ElectricityBill` or `GasBill`, key = field name), each `{value, evidence: {page, quote} | null, missing_reason}`. A present value has evidence and no reason; a missing one has a reason. Money and quantities are decimal strings (`"12345.50"`), dates are `YYYY-MM-DD`, `billing_month` is the first of the month.
+- `fields`: null until `ready`; then one entry per field of the type's schema (`ElectricityBill`, `GasBill`, `RentAgreement` or `BankStatement`, key = field name), each `{value, evidence: {page, quote} | null, missing_reason}`. A present value has evidence and no reason; a missing one has a reason. Money and quantities are decimal strings (`"12345.50"`), dates are `YYYY-MM-DD`, `billing_month` is the first of the month.
 - `skipped_pages`: PDF pages after the first 4 that were never read; warn the user when above 0.
 - `findings`: the consistency checks' answers, in the checks module's fixed order. Electricity: `units_match`, `components_sum`, `late_surcharge`, `arrears_present` (when arrears are non-zero or unread). Gas: `components_sum`, `late_surcharge`, `arrears_present` (same rule), then always `previous_month`, whose evidence items from the earlier bill also carry `document_id`. `[]` while processing, when failed, and for rows from before checks existed. Each finding:
   ```json
@@ -71,6 +75,8 @@ Document:
 - Settings: `REMINDER_DAYS` (JSON, default `[3,0]`; 0 = the due day), `REMINDER_TICK_SECONDS` (60), `REMINDER_RETRY_SECONDS` (300), `REMINDER_MAX_ATTEMPTS` (5).
 - Rules: send time is 09:00 `Asia/Karachi` (a constant, not the `TZ` env). Planned for a ready document with a due date that has evidence; a reminder whose 09:00 is already past when planned is skipped (so a bill ready on its due day after 09:00 gets none). Never sent once the due date has passed; sent late (after an outage) if the due date is still ahead, with the days left counted from today.
 - Delivery: an attempt is counted before sending, `sent_at` is set only after Discord accepted. A failure retries after the gap (or Discord's `retry_after`, capped at 1 hour, if longer), at most `REMINDER_MAX_ATTEMPTS` attempts in all (429 counts); after that it stays unsent and an ERROR line says `gave up`.
+- Kinds: `bill` (electricity and gas). `rent` and `renewal` need payment day, start and end date, all with evidence. Rent dates: this Karachi month and the next 2 (`RENT_MONTHS_AHEAD`), inside the lease, on `REMINDER_DAYS`; a day past the month's length means its last day. Renewal: before the end date on `RENEWAL_REMINDER_DAYS` (default `[30,7,0]`). A running lease is re-planned every tick (only missing rows are added) until it ends. Bank statements get none. Rent messages have the date and amount only, no names.
+- The same lease uploaded twice gives two sets of reminders. There is no way yet to cancel them short of deleting the rows.
 - `Notifier.send(text)` is the interface for a future email or WhatsApp sender.
 
 ## Verify
