@@ -57,7 +57,8 @@ def reply(text, stop_reason="end_turn"):
 def wire():
     assert set(PRINTED) == set(ElectricityBill.model_fields)
     return {
-        name: {"value": value, "page": 1, "quote": f"{name}: {value}", "missing_reason": ""}
+        name: {"value": value, "page": 1, "quote": f"{name}: {value}", "missing_reason": "",
+              "not_printed": False}
         for name, value in PRINTED.items()
     }
 

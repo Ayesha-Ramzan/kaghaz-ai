@@ -7,7 +7,8 @@ import pytest
 from conftest import PNG, FakeClient, reply
 
 from kaghaz.extract import extract_electricity
-from kaghaz.extract.electricity import _MONEY_FIELDS, WireElectricityBill
+from kaghaz.extract.electricity import _MONEY_FIELDS, PROMPT, WireElectricityBill
+from kaghaz.schemas.electricity import NOT_PRINTABLE_OK
 
 
 def run(wire, pages=1):
@@ -29,7 +30,9 @@ def test_happy_path(wire):
 
 
 def test_missing_field_keeps_the_reason(wire):
-    wire["tv_fee"] = {"value": "", "page": 0, "quote": "", "missing_reason": "not printed"}
+    wire["tv_fee"] = {
+        "value": "", "page": 0, "quote": "", "missing_reason": "not printed", "not_printed": False
+    }
     bill = run(wire)
     assert bill.tv_fee.value is None
     assert bill.tv_fee.missing_reason == "not printed"
@@ -84,11 +87,50 @@ def test_unparseable_value_costs_only_that_field(wire):
     assert bill.amount_within_due_date.value == Decimal("12345.00")
 
 
+def not_printed(wire, name, **overrides):
+    wire[name] = {
+        "value": "", "page": 0, "quote": "", "missing_reason": "", "not_printed": True,
+        **overrides,
+    }
+
+
+@pytest.mark.parametrize("name", sorted(NOT_PRINTABLE_OK))
+def test_a_charge_line_can_be_not_printed(wire, name):
+    not_printed(wire, name)
+    field = getattr(run(wire), name)
+    assert field.not_printed is True
+    assert field.value is None and field.evidence is None
+
+
+@pytest.mark.parametrize(
+    "name", ["energy_charges", "amount_within_due_date", "amount_after_due_date", "units", "due_date", "company"]
+)
+def test_a_required_field_cannot_be_not_printed(wire, name):
+    not_printed(wire, name)
+    field = getattr(run(wire), name)
+    assert field.not_printed is False
+    assert field.value is None and field.missing_reason
+
+
+@pytest.mark.parametrize("extra", [{"value": "35"}, {"quote": "TV fee 35"}])
+def test_not_printed_beside_a_value_is_unreadable_not_absent(wire, extra):
+    not_printed(wire, "tv_fee", **extra)
+    field = run(wire).tv_fee
+    assert field.not_printed is False
+    assert field.value is None and field.missing_reason
+
+
 def test_money_fields_are_the_decimal_amounts():
     assert _MONEY_FIELDS == {
         "energy_charges", "fpa", "gst", "electricity_duty", "tv_fee", "meter_rent",
         "arrears", "amount_within_due_date", "amount_after_due_date",
     }
+
+
+def test_prompt_limits_not_printed_to_the_charge_lines():
+    assert "not_printed" in PROMPT
+    for name in NOT_PRINTABLE_OK:
+        assert name in PROMPT
 
 
 def test_requires_an_image():

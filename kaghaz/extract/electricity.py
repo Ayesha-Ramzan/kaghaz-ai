@@ -11,7 +11,7 @@ import anthropic
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
 from kaghaz.llm import extract_structured
-from kaghaz.schemas.electricity import ElectricityBill, Money
+from kaghaz.schemas.electricity import NOT_PRINTABLE_OK, ElectricityBill, Money
 from kaghaz.schemas.fields import Evidence
 
 
@@ -28,6 +28,7 @@ class WireField(BaseModel):
     page: int
     quote: str
     missing_reason: str
+    not_printed: bool
 
 
 WireElectricityBill = create_model(
@@ -47,10 +48,18 @@ signs and the date format). Do not convert, calculate or infer.
 - page: the page number it is on.
 - quote: a short exact quote from that page that contains the value, with its label.
 - missing_reason: empty.
+- not_printed: false.
 
 If a field is not printed or you cannot read it with certainty, leave value and \
 quote empty, set page to 0 and say why in missing_reason. A missing field is \
 correct; a guessed one is harmful.
+
+Only for fpa, gst, electricity_duty, tv_fee, meter_rent and arrears: if the page \
+clearly has no such charge line at all, set not_printed to true (value and quote \
+empty, page 0). Use it only when you can see the charges table and the line is \
+not in it. If the line may exist but is smudged, cut off, or you are unsure, keep \
+not_printed false and explain in missing_reason. Never use not_printed for any \
+other field.
 
 Fields:
 - company: the distribution company (LESCO, K-Electric, ...)
@@ -107,6 +116,13 @@ def _is_whole(before: str, value: str, after: str, *, money: bool) -> bool:
 
 def _to_field(name: str, wire: WireField, pages: int) -> dict:
     value, quote = wire.value.strip(), wire.quote.strip()
+    if wire.not_printed:
+        # Absence cannot be verified by a quote, so be strict about when it is
+        # believed: only for optional charge lines and never beside a value.
+        # Anything else is treated as unreadable, which the checks call "unsure".
+        if name in NOT_PRINTABLE_OK and not value and not quote:
+            return {"not_printed": True}
+        return {"missing_reason": "the model's not-printed claim is not accepted for this field"}
     if not value:
         return {"missing_reason": wire.missing_reason.strip() or "not found on the bill"}
     if not quote or not 1 <= wire.page <= pages:
@@ -128,7 +144,7 @@ def _build_bill(wire: BaseModel, pages: int) -> ElectricityBill:
         # An unparseable value costs that field only, not the whole bill.
         for name in {e["loc"][0] for e in error.errors()}:
             data[name] = {
-                "evidence": data[name]["evidence"],
+                "evidence": data[name].get("evidence"),
                 "missing_reason": "the printed value is not in a recognised format",
             }
         return ElectricityBill.model_validate(data)
