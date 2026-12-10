@@ -107,3 +107,27 @@ def test_sdk_debug_logging_of_request_bodies_is_dropped(caplog):
 def test_unknown_image_type_is_rejected():
     with pytest.raises(ValueError):
         llm.extract_structured([b"%PDF-1.7"], "", Answer, "read", client=FakeClient())
+
+
+def test_the_doubled_retry_is_accepted_by_the_real_sdk():
+    # Whichever HTTP package the installed SDK is built on.
+    httpx2 = pytest.importorskip("httpx2")
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["max_tokens"])
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_test", "type": "message", "role": "assistant", "model": "m",
+                "content": [{"type": "text", "text": '{"number": 3}'}],
+                "stop_reason": "max_tokens" if len(sent) == 1 else "end_turn",
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            },
+        )
+
+    client = anthropic.Anthropic(
+        api_key="test", http_client=httpx2.Client(transport=httpx2.MockTransport(handler))
+    )
+    assert llm.extract_structured([], "text", Answer, "read", client=client).number == 3
+    assert sent == [16000, 32000]
