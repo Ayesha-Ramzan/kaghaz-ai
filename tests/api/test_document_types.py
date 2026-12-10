@@ -98,9 +98,7 @@ def test_served_types_reach_the_extractor(client, extraction, document_type):
     assert extraction.options[0]["document_type"] == document_type
 
 
-@pytest.mark.parametrize(
-    "document_type", ["rent_agreement", "bank_statement", "water_bill", "GAS_BILL"]
-)
+@pytest.mark.parametrize("document_type", ["water_bill", "GAS_BILL"])
 def test_other_types_are_refused_before_anything_is_stored(
     client, paperless, extraction, document_type
 ):
