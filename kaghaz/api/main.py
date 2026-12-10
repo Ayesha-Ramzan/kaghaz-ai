@@ -8,11 +8,13 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from typing import Annotated
 
+import anthropic
 from fastapi import (
     APIRouter,
     BackgroundTasks,
     Depends,
     FastAPI,
+    Form,
     HTTPException,
     Request,
     UploadFile,
@@ -22,10 +24,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 
+from kaghaz.api.gas_history import previous_month_finding
+from kaghaz.api.paperless_sync import sync_custom_fields
 from kaghaz.checks import run_checks
 from kaghaz.config import Settings, get_settings
 from kaghaz.db import Document, DocumentStatus, Reminder, make_sessionmaker
-from kaghaz.extract import RenderError, extract_document
+from kaghaz.extract import DocumentType, RenderError, extract_document
 from kaghaz.llm import LLMError
 from kaghaz.paperless import (
     PaperlessClient,
@@ -34,6 +38,7 @@ from kaghaz.paperless import (
     PaperlessTaskTimeout,
 )
 from kaghaz.reminders import DiscordNotifier, reminder_loop
+from kaghaz.schemas.gas import GasBill
 
 log = logging.getLogger(__name__)
 
@@ -43,8 +48,8 @@ FILE_TYPES = (
     (b"\xff\xd8\xff", "jpg", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
 )
-# The only type extract reads for now.
-DOCUMENT_TYPE = "electricity_bill"
+# Extract knows more kinds; these are the ones the api serves so far.
+SERVED_TYPES = ("electricity_bill", "gas_bill")
 # Room for multipart boundaries and headers around the file itself.
 MULTIPART_OVERHEAD = 64 * 1024
 
@@ -54,7 +59,7 @@ class DocumentOut(BaseModel):
 
     id: int
     paperless_id: int | None
-    type: str | None
+    type: str
     status: DocumentStatus
     error: str | None
     created_at: datetime
@@ -101,7 +106,8 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
     """Wait for Paperless to consume the upload and record the outcome."""
     settings: Settings = app.state.settings
     with app.state.sessions() as session:
-        task_id = session.get_one(Document, document_id).paperless_task_id
+        row = session.get_one(Document, document_id)
+        task_id, document_type = row.paperless_task_id, row.type
 
     fields, findings, skipped, error = None, [], 0, None
     try:
@@ -116,7 +122,9 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
             # Saved before extraction so a restart resumes at extraction, not OCR.
             with app.state.sessions.begin() as session:
                 session.get_one(Document, document_id).paperless_id = doc_id
-        fields, findings, skipped = await extract_from_paperless(app, doc_id)
+        fields, findings, skipped = await extract_from_paperless(
+            app, document_id, doc_id, document_type
+        )
     except PaperlessTaskTimeout:
         error = "ocr_timeout"
     except PaperlessTaskFailed as exc:
@@ -137,14 +145,20 @@ async def finish_ingest(app: FastAPI, document_id: int) -> None:
             document.status = DocumentStatus.FAILED
         else:
             document.status = DocumentStatus.READY
-            document.type = DOCUMENT_TYPE
             document.fields = fields
             document.findings = findings
             document.skipped_pages = skipped
     log.info("document %s ingest finished: %s", document_id, error or "ready")
+    # After the save, so a slow or broken Paperless never holds back the result.
+    if not error:
+        await sync_custom_fields(
+            app.state.paperless, settings, document_id, doc_id, document_type, fields
+        )
 
 
-async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, list[dict], int]:
+async def extract_from_paperless(
+    app: FastAPI, document_id: int, doc_id: int, document_type: DocumentType
+) -> tuple[dict, list[dict], int]:
     """Read the bill; returns JSON-ready fields and findings, and the unread page count."""
     paperless: PaperlessClient = app.state.paperless
     document = await paperless.get_document(doc_id)
@@ -156,6 +170,9 @@ async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, list[
             original.content,
             document.mime_type or original.content_type,
             document.content,
+            client=app.state.llm,
+            model=app.state.settings.kaghaz_model,
+            document_type=document_type,
         )
     except (RenderError, ValueError, LLMError):
         # Not chained and not logged: the message can come from parsing the
@@ -168,6 +185,14 @@ async def extract_from_paperless(app: FastAPI, doc_id: int) -> tuple[dict, list[
         # Only the class name: findings hold bill values and quotes.
         log.error("checks crashed: %s", type(exc).__name__)
         findings = []
+    if isinstance(result.bill, GasBill):
+        # Separate from the block above: it reads other rows, and a problem there
+        # must not cost this bill its own findings.
+        try:
+            finding = previous_month_finding(app.state.sessions, document_id, result.bill)
+            findings.append(finding.model_dump(mode="json"))
+        except Exception as exc:  # noqa: BLE001
+            log.error("previous month check crashed: %s", type(exc).__name__)
     return result.bill.model_dump(mode="json"), findings, result.skipped
 
 
@@ -175,7 +200,15 @@ router = APIRouter(dependencies=[Depends(require_token)])
 
 
 @router.post("/documents", status_code=202, response_model=DocumentOut)
-async def create_document(file: UploadFile, request: Request, background: BackgroundTasks):
+async def create_document(
+    file: UploadFile,
+    request: Request,
+    background: BackgroundTasks,
+    document_type: Annotated[DocumentType, Form()] = "electricity_bill",
+):
+    # Refused before the file goes anywhere: no other schema may read it.
+    if document_type not in SERVED_TYPES:
+        raise HTTPException(422, "This document type is not supported yet")
     limit = request.app.state.settings.max_upload_bytes
     content = await file.read(limit + 1)
     if len(content) > limit:
@@ -196,7 +229,7 @@ async def create_document(file: UploadFile, request: Request, background: Backgr
         raise HTTPException(502, "Document storage is unavailable") from exc
 
     with request.app.state.sessions.begin() as session:
-        document = Document(paperless_task_id=task_id)
+        document = Document(paperless_task_id=task_id, type=document_type)
         session.add(document)
     background.add_task(finish_ingest, request.app, document.id)
     return document
@@ -234,6 +267,10 @@ def list_reminders(request: Request):
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
     app.state.sessions = make_sessionmaker(settings.database_url)
+    # The SDK reads only the process environment, so a key written in `.env` has
+    # to be handed over. Without one the SDK looks for its usual credentials.
+    key = settings.anthropic_api_key.get_secret_value()
+    app.state.llm = anthropic.Anthropic(api_key=key) if key else None
     app.state.paperless = PaperlessClient(
         settings.paperless_url, settings.paperless_token.get_secret_value()
     )
@@ -259,6 +296,8 @@ async def lifespan(app: FastAPI):
         if app.state.notifier:
             await app.state.notifier.aclose()
         await app.state.paperless.aclose()
+        if app.state.llm:
+            app.state.llm.close()
         app.state.sessions.kw["bind"].dispose()
 
 

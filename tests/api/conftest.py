@@ -48,12 +48,14 @@ class FakeExtract:
 
     def __init__(self):
         self.calls = []
+        self.options = []
         self.raises = None
         self.skipped = 0
         self.bill = make_bill()
 
-    def __call__(self, content, content_type, ocr_text):
+    def __call__(self, content, content_type, ocr_text, *, client, model, document_type):
         self.calls.append((content, content_type, ocr_text))
+        self.options.append({"client": client, "model": model, "document_type": document_type})
         if self.raises:
             raise self.raises
         return DocumentExtraction(bill=self.bill, skipped=self.skipped)
@@ -94,6 +96,12 @@ def settings(tmp_path):
         paperless_token="paperless-token",
         kaghaz_api_token="api-token",
         database_url=url,
+        # Pinned so a developer's exported variables cannot change what tests do.
+        anthropic_api_key="",
+        kaghaz_model="claude-sonnet-5-5",
+        paperless_due_date_field_id=None,
+        paperless_amount_field_id=None,
+        paperless_type_field_id=None,
         max_upload_bytes=1024,
         ocr_timeout_seconds=0.2,
         ocr_poll_seconds=0.01,
