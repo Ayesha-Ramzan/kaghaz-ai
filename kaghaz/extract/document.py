@@ -1,19 +1,28 @@
 """The one function the API calls after OCR."""
 
 from dataclasses import dataclass
+from typing import Literal, get_args
 
 import anthropic
 
 from kaghaz.extract.electricity import extract_electricity
+from kaghaz.extract.gas import extract_gas
 from kaghaz.extract.render import normalize_image, render_pdf
 from kaghaz.schemas.electricity import ElectricityBill
+from kaghaz.schemas.gas import GasBill
 
 SUPPORTED_TYPES = ("application/pdf", "image/jpeg", "image/png")
+DocumentType = Literal["electricity_bill", "gas_bill"]
+_EXTRACTORS = {"electricity_bill": extract_electricity, "gas_bill": extract_gas}
+
+
+class NoFieldsRead(ValueError):
+    """Nothing of the selected document type could be read."""
 
 
 @dataclass(frozen=True, slots=True)
 class DocumentExtraction:
-    bill: ElectricityBill
+    bill: ElectricityBill | GasBill
     # Pages after the page cap that were never read. The caller should tell the
     # user: a bill's amounts can sit on a page the model did not see.
     skipped: int = 0
@@ -26,12 +35,17 @@ def extract_document(
     *,
     client: anthropic.Anthropic | None = None,
     model: str | None = None,
+    document_type: DocumentType = "electricity_bill",
 ) -> DocumentExtraction:
-    """Read an uploaded PDF, JPEG or PNG as an electricity bill.
+    """Read an uploaded PDF, JPEG or PNG as the selected kind of bill.
 
-    Raises ValueError for any other content type, kaghaz.extract.render.RenderError
-    for an unreadable file, and kaghaz.llm.LLMError if the LLM step fails.
+    Raises ValueError for any other content or document type, NoFieldsRead
+    (a ValueError) when no field of that type could be read,
+    kaghaz.extract.render.RenderError for an unreadable file, and
+    kaghaz.llm.LLMError if the LLM step fails.
     """
+    if document_type not in get_args(DocumentType):
+        raise ValueError("unsupported document type")
     # Strip parameters such as "; charset=binary", which proxies sometimes add.
     kind = content_type.split(";")[0].strip().lower()
     if kind == "application/pdf":
@@ -42,5 +56,8 @@ def extract_document(
         skipped = 0
     else:
         raise ValueError(f"unsupported content type; expected one of {', '.join(SUPPORTED_TYPES)}")
-    bill = extract_electricity(pages, ocr_text, client=client, model=model)
+    bill = _EXTRACTORS[document_type](pages, ocr_text, client=client, model=model)
+    if all(getattr(bill, name).value is None for name in type(bill).model_fields):
+        # Fixed text: nothing from the document may reach an exception.
+        raise NoFieldsRead("no field of the selected document type could be read")
     return DocumentExtraction(bill=bill, skipped=skipped)
