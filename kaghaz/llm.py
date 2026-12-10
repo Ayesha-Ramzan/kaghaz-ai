@@ -15,6 +15,9 @@ from pydantic import BaseModel, ValidationError
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 _MAX_TOKENS = 16000
+# Without an explicit timeout the SDK raises ValueError, before sending, for a
+# non-streaming request as large as our doubled retry.
+_TIMEOUT_SECONDS = 900.0
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -113,6 +116,7 @@ def extract_structured(
                 max_tokens=max_tokens,
                 messages=[{"role": "user", "content": content}],
                 output_config=output_config,
+                timeout=_TIMEOUT_SECONDS,
             )
         except anthropic.APIStatusError as error:
             # `from None`: API error bodies can echo parts of the request.
