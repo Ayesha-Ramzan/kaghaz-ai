@@ -13,7 +13,7 @@ Status: planning (2026-12-09). Owner: Ayesha Ramzan.
 | 3 | **"Ghalat charge"** cannot be proven without current tariffs. Tariffs, FPA and late-fee rules change monthly and differ by company: K-Electric publishes 5% then 10% late fees, and grace periods differ (3 vs 7 days). | v1 detects **inconsistencies with evidence**: components that don't add up, units ≠ present − previous reading, an after-due amount that is not a plausible surcharge, unexplained arrears, and big jumps vs the user's earlier bills. Every finding shows its arithmetic and a confidence, and says "unsure" when unsure. Tariff-slab checking comes later, from a versioned tariff table with its source. |
 | 4 | **"94% on 200 bills"** needs 200 real bills, which contain CNIC numbers, names, addresses and account numbers. | Collect with consent from family and friends. A redaction tool blurs personal fields before anything enters git, and the unredacted originals never leave the owner's machine. Labels follow a written format. 94% is the **target**. The README reports only what the eval measured, with the dataset size and commit. |
 | 5 | **Four document types at once** is too wide for v1. | Phases: electricity bills (LESCO, K-Electric, etc.) → gas bills (SNGPL, SSGC) → rent agreements → bank statements. Each type gets its own schema, its own eval slice and its own accuracy number. |
-| 6 | **Reminders:** the WhatsApp Business API costs money and needs approval. | Telegram bot first (free, simple), plus email. WhatsApp later behind the same delivery interface. Reminders are idempotent and use Asia/Karachi time. |
+| 6 | **Reminders:** the WhatsApp Business API costs money and needs approval. | Discord webhook first (free, simple, owner decision), plus email. WhatsApp later behind the same delivery interface. Reminders are idempotent and use Asia/Karachi time. |
 | 7 | **Privacy:** documents go to an LLM API. | Shown clearly in the UI. The model is configurable, so a local model can be used. No document text or images are written to logs. Self-hosted by default. |
 | 8 | **Urdu rendering** (RTL, Nastaliq) breaks easily on phones. | Noto Nastaliq Urdu, `dir="rtl"`, and a 360 px phone check in every web PR. Roman Urdu is offered as a toggle. |
 
@@ -26,7 +26,7 @@ Status: planning (2026-12-09). Owner: Ayesha Ramzan.
                              extract pipeline ──► LLM (vision + structured output)
                      classify → extract (schema) → checks → Urdu explanation
                                    │
-                              DB (SQLite → Postgres) ──► reminders (Telegram, email)
+                              DB (SQLite → Postgres) ──► reminders (Discord, email)
  evals: redacted dataset + labels ──► eval runner ──► report (per field, per document)
 ```
 
@@ -55,7 +55,7 @@ Status: planning (2026-12-09). Owner: Ayesha Ramzan.
 
 **M1: Electricity bills end to end**
 - Extraction of all key fields for electricity bills, consistency checks, Urdu explanation.
-- Upload → result in the UI; due-date reminder through Telegram.
+- Upload → result in the UI; due-date reminder through Discord.
 - Eval on ≥ 50 redacted real bills, with a baseline number published.
 
 **M2: Gas bills + quality to target**

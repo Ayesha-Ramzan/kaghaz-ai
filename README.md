@@ -5,7 +5,7 @@ Upload an electricity/gas bill, rent agreement or bank statement. Kaghaz AI expl
 **Status:** early development. The plan is in [PLAN.md](PLAN.md).
 
 - **Built on** [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx), run unmodified, with an AI layer that talks to it through its API.
-- **Pipeline:** OCR → vision-LLM field extraction into typed schemas → consistency checks with evidence → Urdu explanation → reminders (Telegram, email).
+- **Pipeline:** OCR → vision-LLM field extraction into typed schemas → consistency checks with evidence → Urdu explanation → reminders (Discord, email).
 - **Evals:** field-level accuracy on a redacted set of real bills. Target: ≥ 94% on 200 bills. Results appear here only once they are measured.
 
 Built by an agent team. See `.claude/` and [CLAUDE.md](CLAUDE.md).
