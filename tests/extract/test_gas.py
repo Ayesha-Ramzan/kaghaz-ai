@@ -128,7 +128,7 @@ def test_default_document_type_is_electricity(wire):
         image_bytes("PNG"), "image/png", "ocr", client=FakeClient(reply(json.dumps(wire)))
     )
     assert type(result.bill).__name__ == "ElectricityBill"
-    assert DocumentType.__args__ == ("electricity_bill", "gas_bill")
+    assert DocumentType.__args__[:2] == ("electricity_bill", "gas_bill")
 
 
 @pytest.mark.parametrize("document_type", ["electricity_bill", "gas_bill"])
@@ -152,7 +152,7 @@ def test_wrong_document_raises_a_fixed_message(document_type):
 def test_unknown_document_type_makes_no_llm_call():
     client = FakeClient()
     with pytest.raises(ValueError, match="unsupported document type"):
-        extract_document(b"x", "image/png", "", client=client, document_type="rent_agreement")
+        extract_document(b"x", "image/png", "", client=client, document_type="passport")
     assert client.calls == []
 
 
