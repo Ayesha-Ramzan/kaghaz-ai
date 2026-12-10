@@ -12,6 +12,11 @@ class Settings(BaseSettings):
 
     paperless_url: str = "http://localhost:8010"
     paperless_token: SecretStr = SecretStr("")
+    # Optional copy of results into Paperless custom fields (ids as Paperless
+    # numbers them). Unset: nothing is written back.
+    paperless_due_date_field_id: int | None = Field(None, gt=0)
+    paperless_amount_field_id: int | None = Field(None, gt=0)
+    paperless_type_field_id: int | None = Field(None, gt=0)
     anthropic_api_key: SecretStr = SecretStr("")
     kaghaz_model: str = "claude-sonnet-5-5"
     # The URL itself is the secret (it ends in the webhook token). Empty means
@@ -35,6 +40,17 @@ class Settings(BaseSettings):
     # at most reminder_max_attempts times in total.
     reminder_retry_seconds: float = Field(300, ge=0)
     reminder_max_attempts: int = Field(5, gt=0)
+
+    @field_validator(
+        "paperless_due_date_field_id",
+        "paperless_amount_field_id",
+        "paperless_type_field_id",
+        mode="before",
+    )
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        # `NAME=` left empty in `.env` must not stop the server from starting.
+        return None if value == "" else value
 
     @field_validator("reminder_days")
     @classmethod

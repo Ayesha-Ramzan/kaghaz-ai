@@ -23,10 +23,13 @@ class Document(Base):
     paperless_id: Mapped[int | None] = mapped_column(unique=True)
     # Kept so that polling can resume after a restart.
     paperless_task_id: Mapped[str] = mapped_column(String(64))
-    type: Mapped[str | None] = mapped_column(String(32))
+    # Chosen at upload; it decides which schema reads the document.
+    type: Mapped[str] = mapped_column(
+        String(32), default="electricity_bill", server_default="electricity_bill"
+    )
     status: Mapped[str] = mapped_column(String(16), default=DocumentStatus.PROCESSING)
     error: Mapped[str | None] = mapped_column(String(32))
-    # The extracted bill as JSON (`ElectricityBill.model_dump(mode="json")`), so
+    # The extracted document as JSON (`model_dump(mode="json")` of its schema), so
     # money and quantities stay decimal strings, never floats. Null until ready.
     fields: Mapped[dict | None] = mapped_column(JSON)
     # `Finding.model_dump(mode="json")` per check; null on rows from before checks existed.

@@ -1,13 +1,14 @@
 ---
 type: module
 owner: api
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 # Module: api
 
 ## Code map
 - `kaghaz/config.py`: `Settings` (env + `.env`), `get_settings()`.
 - `kaghaz/api/main.py`: `create_app()`, routes, bearer auth, body-size limit, `finish_ingest` (background: OCR wait, then `extract_document` and `run_checks`; resumed at startup).
+- `kaghaz/api/gas_history.py`: picks the earlier gas bill for the `previous_month` finding. `kaghaz/api/paperless_sync.py`: optional custom field copy.
 - `kaghaz/paperless/client.py`: `PaperlessClient` (REST API v10) and typed errors.
 - `kaghaz/db/`: `Document` and `Reminder` models, `make_sessionmaker()`.
 - `kaghaz/reminders/`: `planner.py` (pure: send dates, message text, `KARACHI`), `service.py` (`plan_new_documents`, `send_due_reminders`, `run_tick`, `reminder_loop`), `notifier.py` (`Notifier` interface, `DiscordNotifier`, typed errors, log redaction).
@@ -26,7 +27,7 @@ All routes except `/health` need `Authorization: Bearer <KAGHAZ_API_TOKEN>`. The
 | Route | Success | Errors |
 |---|---|---|
 | `GET /health` | 200 `{"status":"ok"}` | |
-| `POST /documents` (multipart field `file`; pdf, jpg, png; max 10 MiB) | 202 Document | 401, 411, 413, 415, 422 (no `file`), 502 (Paperless), 503 (token unset) |
+| `POST /documents` (multipart: `file` pdf, jpg, png, max 10 MiB; optional `document_type`) | 202 Document | 401, 411, 413, 415, 422 (no `file`, unknown or unsupported type), 502 (Paperless), 503 (token unset) |
 | `GET /documents/{id}` | 200 Document | 401, 404, 503 |
 | `GET /reminders` | 200 list of Reminder, by `send_on` then `id` | 401, 503 |
 
@@ -41,10 +42,11 @@ Document:
 ```
 - `status`: `processing` → `ready` | `failed`. Poll `GET /documents/{id}` while `processing`. `ready` only after extraction succeeded.
 - `error` (only when `failed`): `ocr_failed`, `ocr_timeout`, `duplicate`, `paperless_error`, `extract_failed` (unreadable file, unsupported type or LLM error; the file and OCR text stay in Paperless), `internal_error`.
-- `paperless_id` is set once OCR is done, also when extraction then fails. `type` is `electricity_bill` when `ready`, else null.
-- `fields`: null until `ready`; then one entry per `ElectricityBill` field (18, key = field name), each `{value, evidence: {page, quote} | null, missing_reason}`. A present value has evidence and no reason; a missing one has a reason. Money and quantities are decimal strings (`"12345.50"`), dates are `YYYY-MM-DD`, `billing_month` is the first of the month.
+- `document_type` on upload: `electricity_bill` (default, also when sent empty) or `gas_bill`. `rent_agreement` and `bank_statement` answer 422 "This document type is not supported yet" and nothing is stored (#35).
+- `paperless_id` is set once OCR is done, also when extraction then fails. `type` is the type chosen at upload, never null. A file with nothing readable of that type is `failed` / `extract_failed`.
+- `fields`: null until `ready`; then one entry per field of the type's schema (`ElectricityBill` or `GasBill`, key = field name), each `{value, evidence: {page, quote} | null, missing_reason}`. A present value has evidence and no reason; a missing one has a reason. Money and quantities are decimal strings (`"12345.50"`), dates are `YYYY-MM-DD`, `billing_month` is the first of the month.
 - `skipped_pages`: PDF pages after the first 4 that were never read; warn the user when above 0.
-- `findings`: the consistency checks' answers, in the checks module's fixed order (`units_match`, `components_sum`, `late_surcharge`, `arrears_present` when arrears are non-zero). `[]` while processing, when failed, and for rows from before checks existed. Each finding:
+- `findings`: the consistency checks' answers, in the checks module's fixed order. Electricity: `units_match`, `components_sum`, `late_surcharge`, `arrears_present` (when arrears are non-zero or unread). Gas: `components_sum`, `late_surcharge`, `arrears_present` (same rule), then always `previous_month`, whose evidence items from the earlier bill also carry `document_id`. `[]` while processing, when failed, and for rows from before checks existed. Each finding:
   ```json
   {"code": "components_sum", "severity": "problem", "status": "flagged", "confidence": "high",
    "title": "The charges do not add up to the amount payable",
@@ -59,6 +61,10 @@ Document:
 
 ### Python
 `PaperlessClient`: `upload(content, filename, content_type) -> task_id`, `wait_task(task_id, timeout=, interval=) -> doc_id`, `get_document(id)`, `download(id)` (original file), `set_custom_fields(id, {field_id: value})`.
+
+### Config
+- `ANTHROPIC_API_KEY` and `KAGHAZ_MODEL` are read from `.env` by `Settings` and passed to extract (the SDK itself reads only the process environment). No key set: the SDK looks for its usual credentials.
+- `PAPERLESS_DUE_DATE_FIELD_ID`, `PAPERLESS_AMOUNT_FIELD_ID`, `PAPERLESS_TYPE_FIELD_ID`: optional Paperless custom field ids (positive; empty = unset). Create them in Paperless as Date, Monetary and Text (not Select). After a document is saved `ready`, values read with evidence are written there; other custom fields are kept. Failures only log `Paperless field sync failed (<code>)`.
 
 ### Reminders
 - Delivery is a Discord webhook (`DISCORD_WEBHOOK_URL`; the URL is the secret). Unset: reminders are still planned and listed, nothing is sent, the app starts normally.
@@ -82,4 +88,7 @@ Document:
 - Reminders: single process (the loop is in the app lifespan; two processes would both send). A crash between Discord accepting a message and the `sent_at` commit sends that one reminder again on restart: webhooks have no idempotency key. `ZoneInfo("Asia/Karachi")` needs system tzdata (slim Docker images may lack it). The loop uses short synchronous SQLite calls on the event loop; only the webhook call is awaited.
 - After an outage (or while no webhook was set) missed reminders are sent late, not dropped, as long as the due date is ahead; two can arrive together and both say how many days are left today. A wrong webhook URL (401, 403, 404) uses all attempts in about 25 minutes and leaves the reminders unsent even after the URL is fixed: reset with `UPDATE reminders SET attempts = 0, next_attempt_at = NULL WHERE sent_at IS NULL`. Stopping the server while a message is in flight uses that attempt and may repeat it.
 - httpx logs full request URLs at INFO, so `notifier.py` adds a redaction filter on the `httpx` logger for the webhook URL and its secret path parts. Errors are raised without chaining (`from None`) and carry a status code only. Do not log `repr` of the notifier's settings or URL.
+- `previous_month` is computed once, at ingest: uploading an older month later (or both at once) leaves it `unsure`. The newest upload of the previous month wins even if it is less readable than an older one. It imports the private `_account` / `_company` from `kaghaz.checks.gas` (to be replaced by a public `account_key`, #41).
+- The sync is not retried: a restart between `ready` and the sync leaves Paperless without the fields.
+- The Anthropic SDK sends requests through `httpx2`, which respx does not intercept: a test using the real client must pass a `httpx2.MockTransport` or it reaches the real API.
 - Tests replace `kaghaz.api.main.extract_document` with a fake (`conftest.py`); no live LLM.
