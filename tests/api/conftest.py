@@ -51,6 +51,7 @@ class FakeExtract:
         self.options = []
         self.raises = None
         self.skipped = 0
+        self.debits = ()
         self.bill = make_bill()
 
     def __call__(self, content, content_type, ocr_text, *, client, model, document_type):
@@ -58,7 +59,7 @@ class FakeExtract:
         self.options.append({"client": client, "model": model, "document_type": document_type})
         if self.raises:
             raise self.raises
-        return DocumentExtraction(bill=self.bill, skipped=self.skipped)
+        return DocumentExtraction(bill=self.bill, skipped=self.skipped, debits=self.debits)
 
 
 @pytest.fixture(autouse=True)
@@ -102,6 +103,8 @@ def settings(tmp_path):
         paperless_due_date_field_id=None,
         paperless_amount_field_id=None,
         paperless_type_field_id=None,
+        reminder_days=[3, 0],
+        renewal_reminder_days=[30, 7, 0],
         max_upload_bytes=1024,
         ocr_timeout_seconds=0.2,
         ocr_poll_seconds=0.01,

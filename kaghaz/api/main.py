@@ -21,7 +21,7 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 
 from kaghaz.api.gas_history import previous_month_finding
@@ -30,6 +30,7 @@ from kaghaz.checks import run_checks
 from kaghaz.config import Settings, get_settings
 from kaghaz.db import Document, DocumentStatus, Reminder, make_sessionmaker
 from kaghaz.extract import DocumentType, RenderError, extract_document
+from kaghaz.extract.questions import MAX_QUESTION_CHARS, RentAnswer, answer_question
 from kaghaz.llm import LLMError
 from kaghaz.paperless import (
     PaperlessClient,
@@ -48,8 +49,6 @@ FILE_TYPES = (
     (b"\xff\xd8\xff", "jpg", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
 )
-# Extract knows more kinds; these are the ones the api serves so far.
-SERVED_TYPES = ("electricity_bill", "gas_bill")
 # Room for multipart boundaries and headers around the file itself.
 MULTIPART_OVERHEAD = 64 * 1024
 
@@ -180,7 +179,9 @@ async def extract_from_paperless(
         # document; a malformed Paperless reply stays "internal_error".
         raise ExtractFailed from None
     try:
-        findings = [finding.model_dump(mode="json") for finding in run_checks(result.bill)]
+        # Debit rows are only an input to the bank checks; they are not stored.
+        checked = run_checks(result.bill, debits=result.debits)
+        findings = [finding.model_dump(mode="json") for finding in checked]
     except Exception as exc:  # noqa: BLE001 - findings are a bonus, not worth losing the fields
         # Only the class name: findings hold bill values and quotes.
         log.error("checks crashed: %s", type(exc).__name__)
@@ -206,9 +207,6 @@ async def create_document(
     background: BackgroundTasks,
     document_type: Annotated[DocumentType, Form()] = "electricity_bill",
 ):
-    # Refused before the file goes anywhere: no other schema may read it.
-    if document_type not in SERVED_TYPES:
-        raise HTTPException(422, "This document type is not supported yet")
     limit = request.app.state.settings.max_upload_bytes
     content = await file.read(limit + 1)
     if len(content) > limit:
@@ -244,11 +242,49 @@ def get_document(document_id: int, request: Request):
     return document
 
 
+class QuestionIn(BaseModel):
+    question: str = Field(max_length=MAX_QUESTION_CHARS)
+
+    @field_validator("question")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("the question is blank")
+        return value.strip()
+
+
+@router.post("/documents/{document_id}/questions", response_model=RentAnswer)
+async def ask_question(document_id: int, body: QuestionIn, request: Request):
+    """Answer from the rent agreement's own text. Neither side is logged or stored."""
+    app = request.app
+    with app.state.sessions() as session:
+        document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(404, "Document not found")
+    if document.type != "rent_agreement" or document.status != DocumentStatus.READY:
+        raise HTTPException(409, "Questions need a rent agreement that is ready")
+    try:
+        source = await app.state.paperless.get_document(document.paperless_id)
+        return await asyncio.to_thread(
+            answer_question,
+            source.content,
+            body.question,
+            client=app.state.llm,
+            model=app.state.settings.kaghaz_model,
+        )
+    except PaperlessError:
+        raise HTTPException(502, "Document storage is unavailable") from None
+    except Exception as exc:  # noqa: BLE001 - a traceback here could quote the agreement
+        log.warning("question on document %s failed: %s", document_id, type(exc).__name__)
+        raise HTTPException(502, "The agreement could not be searched") from None
+
+
 class ReminderOut(BaseModel):
     """Deliberately without amounts or dates of the bill: it only shows the schedule."""
 
     id: int
     document_id: int
+    kind: str
     send_on: date
     sent: bool
 
@@ -258,7 +294,13 @@ def list_reminders(request: Request):
     with request.app.state.sessions() as session:
         rows = session.scalars(select(Reminder).order_by(Reminder.send_on, Reminder.id)).all()
     return [
-        ReminderOut(id=r.id, document_id=r.document_id, send_on=r.send_on, sent=r.sent_at is not None)
+        ReminderOut(
+            id=r.id,
+            document_id=r.document_id,
+            kind=r.kind,
+            send_on=r.send_on,
+            sent=r.sent_at is not None,
+        )
         for r in rows
     ]
 

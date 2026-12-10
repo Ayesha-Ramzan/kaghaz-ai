@@ -493,8 +493,8 @@ def test_reminders_endpoint(settings, sessions, hook_settings, discord):
             client.portal.call(asyncio.sleep, 0.01)
         assert client.get("/reminders", headers={"Authorization": "Bearer nope"}).status_code == 401
     assert body == [
-        {"id": 1, "document_id": 1, "send_on": "2026-12-12", "sent": True},
-        {"id": 2, "document_id": 1, "send_on": "2026-12-15", "sent": False},
+        {"id": 1, "document_id": 1, "kind": "bill", "send_on": "2026-12-12", "sent": True},
+        {"id": 2, "document_id": 1, "kind": "bill", "send_on": "2026-12-15", "sent": False},
     ]
     assert len(sent_texts(discord)) == 1
 

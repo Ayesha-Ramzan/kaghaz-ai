@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     # Days before the due date to remind on (0 = the day itself). As an env var
     # this is JSON: REMINDER_DAYS=[3,0].
     reminder_days: list[int] = [3, 0]
+    # The same for the end of a rent agreement, much earlier so there is time to act.
+    renewal_reminder_days: list[int] = [30, 7, 0]
     # gt=0: a zero tick would spin on the database, zero attempts would send nothing.
     reminder_tick_seconds: float = Field(60, gt=0)
     # A failed send is retried after this gap (or Discord's retry_after, if longer),
@@ -52,11 +54,11 @@ class Settings(BaseSettings):
         # `NAME=` left empty in `.env` must not stop the server from starting.
         return None if value == "" else value
 
-    @field_validator("reminder_days")
+    @field_validator("reminder_days", "renewal_reminder_days")
     @classmethod
     def _sane_days(cls, days: list[int]) -> list[int]:
         if any(day < 0 for day in days):
-            raise ValueError("reminder_days cannot be negative")
+            raise ValueError("reminder days cannot be negative")
         return sorted(set(days), reverse=True)
 
 

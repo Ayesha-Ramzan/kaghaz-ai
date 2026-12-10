@@ -161,7 +161,7 @@ def test_findings_are_empty_while_processing(client, paperless):
 
 
 def test_failed_checks_still_leave_the_document_ready(client, monkeypatch, caplog):
-    def boom(bill):
+    def boom(bill, **kwargs):
         raise RuntimeError("SECRETTEXT 0300-1234567")
 
     monkeypatch.setattr(main, "run_checks", boom)
