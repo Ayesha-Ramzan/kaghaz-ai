@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,13 +20,17 @@ from kaghaz.reminders.notifier import (
 from kaghaz.reminders.planner import (
     KARACHI,
     due_date_from_fields,
+    lease_from_fields,
     message_text,
     plan_send_dates,
+    rent_due_dates,
     send_moment,
     today_in_karachi,
 )
 
 log = logging.getLogger(__name__)
+
+BILL_TYPES = ("electricity_bill", "gas_bill")
 
 
 def _utc(value: datetime) -> datetime:
@@ -34,12 +38,62 @@ def _utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def plan_new_documents(sessions: sessionmaker[Session], settings: Settings, now: datetime) -> None:
-    """Create reminders for ready documents not looked at yet.
+def _events(
+    document: Document, settings: Settings, now: datetime
+) -> tuple[list[tuple[str, date, list[int]]], bool]:
+    """(kind, due date, days before) to remind about, and whether planning is complete."""
+    if document.type in BILL_TYPES:
+        due = due_date_from_fields(document.fields)
+        if due is None:
+            # Missing, unreadable or without evidence: plan nothing, say so by code.
+            log.info("document %s: no usable due date, no reminders", document.id)
+            return [], True
+        return [("bill", due, settings.reminder_days)], True
+    if document.type != "rent_agreement":
+        return [], True
+    lease = lease_from_fields(document.fields)
+    if lease is None:
+        log.info("document %s: no usable lease dates and payment day", document.id)
+        return [], True
+    today = today_in_karachi(now)
+    if lease.end < today:
+        return [], True
+    events = [("rent", due, settings.reminder_days) for due in rent_due_dates(lease, today)]
+    events.append(("renewal", lease.end, settings.renewal_reminder_days))
+    return events, False
 
-    If the process dies half way (the savepoints may already be committed, on
-    SQLite), the document is planned again next time, and the unique
-    (document, day) key makes that safe.
+
+def _plan_document(session: Session, document: Document, settings: Settings, now: datetime) -> None:
+    events, complete = _events(document, settings, now)
+    planned = {
+        tuple(row)
+        for row in session.execute(
+            select(Reminder.kind, Reminder.due_date, Reminder.send_on).where(
+                Reminder.document_id == document.id
+            )
+        )
+    }
+    for kind, due, days in events:
+        for send_on in plan_send_dates(due, now, days):
+            if (kind, due, send_on) in planned:
+                continue
+            try:
+                with session.begin_nested():
+                    session.add(
+                        Reminder(
+                            document_id=document.id, kind=kind, due_date=due, send_on=send_on
+                        )
+                    )
+            except IntegrityError:
+                pass  # already planned
+    document.reminders_planned = complete
+
+
+def plan_new_documents(sessions: sessionmaker[Session], settings: Settings, now: datetime) -> None:
+    """Create missing reminders for ready documents that are not finished with.
+
+    Safe to repeat: after a crash half way, and every tick for a running lease,
+    only rows that do not exist yet are added, and the unique key backs that up.
     """
     with sessions() as session:
         ids = session.scalars(
@@ -49,19 +103,11 @@ def plan_new_documents(sessions: sessionmaker[Session], settings: Settings, now:
             )
         ).all()
     for document_id in ids:
-        with sessions.begin() as session:
-            document = session.get_one(Document, document_id)
-            due = due_date_from_fields(document.fields)
-            if due is None:
-                # Missing, unreadable or without evidence: plan nothing, say so by code.
-                log.info("document %s: no usable due date, no reminders", document_id)
-            for send_on in plan_send_dates(due, now, settings.reminder_days) if due else []:
-                try:
-                    with session.begin_nested():
-                        session.add(Reminder(document_id=document_id, due_date=due, send_on=send_on))
-                except IntegrityError:
-                    pass  # already planned
-            document.reminders_planned = True
+        try:
+            with sessions.begin() as session:
+                _plan_document(session, session.get_one(Document, document_id), settings, now)
+        except Exception as exc:  # noqa: BLE001 - one bad row must not stop planning or sending
+            log.error("document %s: planning failed (%s)", document_id, type(exc).__name__)
 
 
 async def send_due_reminders(
@@ -100,7 +146,9 @@ async def send_due_reminders(
                 and (reminder.next_attempt_at is None or _utc(reminder.next_attempt_at) <= now)
             )
             if due_now and document is not None:
-                text = message_text(document.id, document.fields, reminder.due_date, today)
+                text = message_text(
+                    document.id, document.fields, reminder.due_date, today, reminder.kind
+                )
                 # Claimed before sending: a crash mid-send still counts as an attempt.
                 reminder.attempts += 1
                 reminder.next_attempt_at = now + gap

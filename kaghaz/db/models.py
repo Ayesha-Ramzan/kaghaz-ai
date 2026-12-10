@@ -39,8 +39,8 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
-    # Set once the reminder planner has looked at this ready document, whether or
-    # not it found a due date, so it is not re-read on every tick.
+    # Set once there is nothing more to plan for this ready document, so it is not
+    # re-read on every tick. A running lease stays unset: its months roll forward.
     reminders_planned: Mapped[bool] = mapped_column(default=False, server_default="0")
 
 
@@ -48,10 +48,16 @@ class Reminder(Base):
     __tablename__ = "reminders"
     # The guard against duplicates: planning the same document twice (a restart in
     # the middle of planning, say) cannot create a second reminder for a day.
-    __table_args__ = (UniqueConstraint("document_id", "send_on"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id", "kind", "due_date", "send_on", name="uq_reminders_schedule"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"))
+    # "bill", "rent" or "renewal"; for a renewal the due date is the lease end.
+    kind: Mapped[str] = mapped_column(String(16), default="bill", server_default="bill")
     due_date: Mapped[date] = mapped_column(Date)
     # A calendar date in Asia/Karachi; the message goes out at 09:00 that day.
     send_on: Mapped[date] = mapped_column(Date)

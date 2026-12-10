@@ -3,7 +3,9 @@
 Nothing here logs. Messages contain bill values, so callers must not either.
 """
 
+from calendar import monthrange
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
@@ -13,6 +15,8 @@ from zoneinfo import ZoneInfo
 KARACHI = ZoneInfo("Asia/Karachi")
 SEND_AT = time(9, 0)
 COMPANY_MAX = 40
+# Rent is planned for the current month and this many after it.
+RENT_MONTHS_AHEAD = 2
 
 
 def send_moment(send_on: date) -> datetime:
@@ -39,13 +43,54 @@ def _entry(fields: object, name: str) -> object:
 
 
 def due_date_from_fields(fields: object) -> date | None:
-    value = _entry(fields, "due_date")
+    return _date(fields, "due_date")
+
+
+def _date(fields: object, name: str) -> date | None:
+    value = _entry(fields, name)
     if not isinstance(value, str):
         return None
     try:
         return date.fromisoformat(value)
     except ValueError:
         return None
+
+
+@dataclass(frozen=True)
+class Lease:
+    start: date
+    end: date
+    payment_day: int
+
+
+def lease_from_fields(fields: object) -> Lease | None:
+    """Only when all three were read with evidence and agree with each other."""
+    start, end = _date(fields, "start_date"), _date(fields, "end_date")
+    raw = _entry(fields, "rent_payment_day")
+    try:
+        day = Decimal(raw) if isinstance(raw, str) else None
+    except InvalidOperation:
+        return None
+    if start is None or end is None or end < start:
+        return None
+    if day is None or not day.is_finite() or not 1 <= day <= 31 or day != int(day):
+        return None
+    return Lease(start, end, int(day))
+
+
+def rent_due_dates(lease: Lease, today: date) -> list[date]:
+    """Payment dates from today, inside the lease and the planning window."""
+    first = max(lease.start, today)
+    month = today.year * 12 + today.month - 1
+    dates = []
+    for index in range(month, month + RENT_MONTHS_AHEAD + 1):
+        year, zero_month = divmod(index, 12)
+        # "The 31st" in a shorter month means its last day, not a skipped month.
+        day = min(lease.payment_day, monthrange(year, zero_month + 1)[1])
+        due = date(year, zero_month + 1, day)
+        if first <= due <= lease.end:
+            dates.append(due)
+    return dates
 
 
 def _clean(value: object, limit: int) -> str:
@@ -56,20 +101,37 @@ def _clean(value: object, limit: int) -> str:
     return text[:limit]
 
 
-def message_text(document_id: int, fields: object, due: date, today: date) -> str:
-    """`today`, not the planned day: a reminder delayed by an outage says how long is left."""
-    company = _clean(_entry(fields, "company"), COMPANY_MAX) or "Your"
-    title = f"{company} bill"
-    month = _entry(fields, "billing_month")
-    if isinstance(month, str):
-        try:
-            title += f" for {date.fromisoformat(month):%B %Y}"
-        except ValueError:
-            pass
+def message_text(
+    document_id: int, fields: object, due: date, today: date, kind: str = "bill"
+) -> str:
+    """`today`, not the planned day: a reminder delayed by an outage says how long is left.
+
+    Rent messages take nothing from the agreement but the date and the amount:
+    no names and no free text.
+    """
     days = (due - today).days
-    when = "is due today" if days <= 0 else f"is due in {days} day{'s' if days != 1 else ''}"
-    lines = [f"{title} {when}.", f"Last date: {due.day} {due:%B %Y}"]
-    amount = _entry(fields, "amount_within_due_date")
+    in_days = "today" if days <= 0 else f"in {days} day{'s' if days != 1 else ''}"
+    if kind == "renewal":
+        return "\n".join(
+            [
+                f"Your rent agreement ends {in_days}. Check whether to renew it.",
+                f"End date: {due.day} {due:%B %Y}",
+                f"Details: /documents/{document_id}",
+            ]
+        )
+    if kind == "rent":
+        title, amount_field = "Your rent", "rent_amount"
+    else:
+        company = _clean(_entry(fields, "company"), COMPANY_MAX) or "Your"
+        title, amount_field = f"{company} bill", "amount_within_due_date"
+        month = _entry(fields, "billing_month")
+        if isinstance(month, str):
+            try:
+                title += f" for {date.fromisoformat(month):%B %Y}"
+            except ValueError:
+                pass
+    lines = [f"{title} is due {in_days}.", f"Last date: {due.day} {due:%B %Y}"]
+    amount = _entry(fields, amount_field)
     if isinstance(amount, str):
         try:
             value = Decimal(amount)
