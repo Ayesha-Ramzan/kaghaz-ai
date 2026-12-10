@@ -1,7 +1,7 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, DateTime, String
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -36,3 +36,25 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+    # Set once the reminder planner has looked at this ready document, whether or
+    # not it found a due date, so it is not re-read on every tick.
+    reminders_planned: Mapped[bool] = mapped_column(default=False, server_default="0")
+
+
+class Reminder(Base):
+    __tablename__ = "reminders"
+    # The guard against duplicates: planning the same document twice (a restart in
+    # the middle of planning, say) cannot create a second reminder for a day.
+    __table_args__ = (UniqueConstraint("document_id", "send_on"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"))
+    due_date: Mapped[date] = mapped_column(Date)
+    # A calendar date in Asia/Karachi; the message goes out at 09:00 that day.
+    send_on: Mapped[date] = mapped_column(Date)
+    # Set only after the webhook accepted the message.
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Attempts made, counted before sending so a crash mid-send still uses one.
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Earliest time of the next attempt (retry gap, or Discord's retry_after).
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
