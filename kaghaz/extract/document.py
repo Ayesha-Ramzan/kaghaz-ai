@@ -7,13 +7,19 @@ import anthropic
 
 from kaghaz.extract.electricity import extract_electricity
 from kaghaz.extract.gas import extract_gas
+from kaghaz.extract.household import extract_bank, extract_rent
 from kaghaz.extract.render import normalize_image, render_pdf
 from kaghaz.schemas.electricity import ElectricityBill
 from kaghaz.schemas.gas import GasBill
+from kaghaz.schemas.household import BankStatement, Debit, RentAgreement
 
 SUPPORTED_TYPES = ("application/pdf", "image/jpeg", "image/png")
-DocumentType = Literal["electricity_bill", "gas_bill"]
-_EXTRACTORS = {"electricity_bill": extract_electricity, "gas_bill": extract_gas}
+DocumentType = Literal["electricity_bill", "gas_bill", "rent_agreement", "bank_statement"]
+_EXTRACTORS = {
+    "electricity_bill": extract_electricity,
+    "gas_bill": extract_gas,
+    "rent_agreement": extract_rent,
+}
 
 
 class NoFieldsRead(ValueError):
@@ -22,10 +28,13 @@ class NoFieldsRead(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class DocumentExtraction:
-    bill: ElectricityBill | GasBill
+    # The typed document, whichever kind it is (named before there were others).
+    bill: ElectricityBill | GasBill | RentAgreement | BankStatement
     # Pages after the page cap that were never read. The caller should tell the
     # user: a bill's amounts can sit on a page the model did not see.
     skipped: int = 0
+    # Money-out rows of a bank statement; empty for every other kind.
+    debits: tuple[Debit, ...] = ()
 
 
 def extract_document(
@@ -37,7 +46,7 @@ def extract_document(
     model: str | None = None,
     document_type: DocumentType = "electricity_bill",
 ) -> DocumentExtraction:
-    """Read an uploaded PDF, JPEG or PNG as the selected kind of bill.
+    """Read an uploaded PDF, JPEG or PNG as the selected kind of document.
 
     Raises ValueError for any other content or document type, NoFieldsRead
     (a ValueError) when no field of that type could be read,
@@ -56,8 +65,12 @@ def extract_document(
         skipped = 0
     else:
         raise ValueError(f"unsupported content type; expected one of {', '.join(SUPPORTED_TYPES)}")
-    bill = _EXTRACTORS[document_type](pages, ocr_text, client=client, model=model)
+    debits: tuple[Debit, ...] = ()
+    if document_type == "bank_statement":
+        bill, debits = extract_bank(pages, ocr_text, client=client, model=model)
+    else:
+        bill = _EXTRACTORS[document_type](pages, ocr_text, client=client, model=model)
     if all(getattr(bill, name).value is None for name in type(bill).model_fields):
         # Fixed text: nothing from the document may reach an exception.
         raise NoFieldsRead("no field of the selected document type could be read")
-    return DocumentExtraction(bill=bill, skipped=skipped)
+    return DocumentExtraction(bill=bill, skipped=skipped, debits=debits)

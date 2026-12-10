@@ -53,6 +53,20 @@ _SIGN_BEFORE = re.compile(r"(?:[-\u2212\u2013(]|\bcr\b\.?)\s*(?:(?:rs|pkr)\.?\s*
 _SIGN_AFTER = re.compile(r"\s*(?:/-|/=)?\s*\(?\s*(?:cr\b|[\u2212\u2013]|-(?!\d))")
 
 
+# Bank statements also mark amounts "DR" (see schemas.household).
+_DEBIT = r"(?:dr|debit|od|overdrawn)\b"
+_DEBIT_BEFORE = re.compile(rf"\b{_DEBIT}[\s.:)\-]*(?:(?:rs|pkr)\.?\s*)?$")
+_DEBIT_AFTER = re.compile(rf"\s*(?:/-|/=)?\s*\(?\s*{_DEBIT}")
+
+
+def _shows_debit(value: str, quote: str) -> bool:
+    value, quote = (" ".join(s.split()).casefold() for s in (value, quote))
+    return any(
+        _DEBIT_BEFORE.search(quote[: m.start()]) or _DEBIT_AFTER.match(quote[m.end() :])
+        for m in re.finditer(re.escape(value), quote)
+    )
+
+
 def _quote_supports(value: str, quote: str, *, money: bool) -> bool:
     """True if every appearance of the value in the quote is that whole value."""
     value, quote = (" ".join(s.split()).casefold() for s in (value, quote))
@@ -77,7 +91,9 @@ def _is_whole(before: str, value: str, after: str, *, money: bool) -> bool:
     return not (money and (_SIGN_BEFORE.search(before) or _SIGN_AFTER.match(after)))
 
 
-def _to_field(wire: WireField, pages: int, *, money: bool, may_be_absent: bool) -> dict:
+def _to_field(
+    wire: WireField, pages: int, *, money: bool, sided: bool, may_be_absent: bool
+) -> dict:
     value, quote = wire.value.strip(), wire.quote.strip()
     if wire.not_printed:
         # Absence cannot be verified by a quote, so be strict about when it is
@@ -91,21 +107,32 @@ def _to_field(wire: WireField, pages: int, *, money: bool, may_be_absent: bool) 
     if not quote or not 1 <= wire.page <= pages:
         return {"missing_reason": "the value came without usable evidence"}
     evidence = Evidence(page=wire.page, quote=quote)
-    if not _quote_supports(value, quote, money=money):
+    if not _quote_supports(value, quote, money=money) or (sided and _shows_debit(value, quote)):
         return {"evidence": evidence, "missing_reason": "the quoted text does not show the value"}
     return {"value": value, "evidence": evidence}
 
 
 def build_fields(
-    schema: type[ModelT], wire: BaseModel, pages: int, *, optional_charges: frozenset[str]
+    schema: type[ModelT],
+    wire: BaseModel,
+    pages: int,
+    *,
+    optional_charges: frozenset[str],
+    signed: frozenset[str] = frozenset(),
+    sided: frozenset[str] = frozenset(),
 ) -> ModelT:
-    """Turn the model's answer into the typed bill."""
-    money = money_fields(schema)
+    """Turn the model's answer into the typed document.
+
+    `signed` fields get the credit-marker check that bill money gets; `sided`
+    fields also refuse a value whose quote shows an uncopied "DR".
+    """
+    money = money_fields(schema) | signed | sided
     data = {
         name: _to_field(
             getattr(wire, name),
             pages,
             money=name in money,
+            sided=name in sided,
             may_be_absent=name in optional_charges,
         )
         for name in schema.model_fields
