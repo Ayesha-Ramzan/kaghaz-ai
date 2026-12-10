@@ -9,9 +9,10 @@ updated: 2026-12-09
 - `kaghaz/config.py`: `Settings` (env + `.env`), `get_settings()`.
 - `kaghaz/api/main.py`: `create_app()`, routes, bearer auth, body-size limit, `finish_ingest` (background: OCR wait, then `extract_document` and `run_checks`; resumed at startup).
 - `kaghaz/paperless/client.py`: `PaperlessClient` (REST API v10) and typed errors.
-- `kaghaz/db/`: `Document` model, `make_sessionmaker()`.
+- `kaghaz/db/`: `Document` and `Reminder` models, `make_sessionmaker()`.
+- `kaghaz/reminders/`: `planner.py` (pure: send dates, message text, `KARACHI`), `service.py` (`plan_new_documents`, `send_due_reminders`, `run_tick`, `reminder_loop`), `notifier.py` (`Notifier` interface, `DiscordNotifier`, typed errors, log redaction).
 - `migrations/`: Alembic (`alembic.ini` lives inside it).
-- `tests/api/`: fake Paperless with respx (`conftest.py`).
+- `tests/api/`: fake Paperless and fake Discord with respx (`conftest.py`, `test_reminders.py`).
 
 ## Run
 - `.venv/bin/alembic -c migrations/alembic.ini upgrade head` (required before first start)
@@ -27,6 +28,9 @@ All routes except `/health` need `Authorization: Bearer <KAGHAZ_API_TOKEN>`. The
 | `GET /health` | 200 `{"status":"ok"}` | |
 | `POST /documents` (multipart field `file`; pdf, jpg, png; max 10 MiB) | 202 Document | 401, 411, 413, 415, 422 (no `file`), 502 (Paperless), 503 (token unset) |
 | `GET /documents/{id}` | 200 Document | 401, 404, 503 |
+| `GET /reminders` | 200 list of Reminder, by `send_on` then `id` | 401, 503 |
+
+Reminder: `{"id": 1, "document_id": 1, "send_on": "2026-12-12", "sent": false}`. It never carries amounts or bill values. `sent: false` also covers "no webhook configured", "waiting for 09:00" and "gave up after the retry cap".
 
 Document:
 ```json
@@ -56,6 +60,13 @@ Document:
 ### Python
 `PaperlessClient`: `upload(content, filename, content_type) -> task_id`, `wait_task(task_id, timeout=, interval=) -> doc_id`, `get_document(id)`, `download(id)` (original file), `set_custom_fields(id, {field_id: value})`.
 
+### Reminders
+- Delivery is a Discord webhook (`DISCORD_WEBHOOK_URL`; the URL is the secret). Unset: reminders are still planned and listed, nothing is sent, the app starts normally.
+- Settings: `REMINDER_DAYS` (JSON, default `[3,0]`; 0 = the due day), `REMINDER_TICK_SECONDS` (60), `REMINDER_RETRY_SECONDS` (300), `REMINDER_MAX_ATTEMPTS` (5).
+- Rules: send time is 09:00 `Asia/Karachi` (a constant, not the `TZ` env). Planned for a ready document with a due date that has evidence; a reminder whose 09:00 is already past when planned is skipped (so a bill ready on its due day after 09:00 gets none). Never sent once the due date has passed; sent late (after an outage) if the due date is still ahead, with the days left counted from today.
+- Delivery: an attempt is counted before sending, `sent_at` is set only after Discord accepted. A failure retries after the gap (or Discord's `retry_after`, capped at 1 hour, if longer), at most `REMINDER_MAX_ATTEMPTS` attempts in all (429 counts); after that it stays unsent and an ERROR line says `gave up`.
+- `Notifier.send(text)` is the interface for a future email or WhatsApp sender.
+
 ## Verify
 - `.venv/bin/python -m pytest tests/api -q`
 - `.venv/bin/python -m compileall -q kaghaz/`
@@ -68,4 +79,7 @@ Document:
 - `extract_document` is blocking, so it runs in `asyncio.to_thread`; on shutdown the thread is not interrupted.
 - Extraction errors are mapped to `extract_failed` without chaining or logging the cause: messages can come from parsing document content. Only `RenderError`, `ValueError` and `LLMError` from that one call get this code.
 - `run_checks` runs right after extraction inside `extract_from_paperless`; findings are saved in the same write as the fields, so a document is never `ready` with fields but half its findings. Its failure is swallowed on purpose (findings are a bonus); a check bug shows only as an `ERROR checks crashed: <ExceptionType>` log line.
+- Reminders: single process (the loop is in the app lifespan; two processes would both send). A crash between Discord accepting a message and the `sent_at` commit sends that one reminder again on restart: webhooks have no idempotency key. `ZoneInfo("Asia/Karachi")` needs system tzdata (slim Docker images may lack it). The loop uses short synchronous SQLite calls on the event loop; only the webhook call is awaited.
+- After an outage (or while no webhook was set) missed reminders are sent late, not dropped, as long as the due date is ahead; two can arrive together and both say how many days are left today. A wrong webhook URL (401, 403, 404) uses all attempts in about 25 minutes and leaves the reminders unsent even after the URL is fixed: reset with `UPDATE reminders SET attempts = 0, next_attempt_at = NULL WHERE sent_at IS NULL`. Stopping the server while a message is in flight uses that attempt and may repeat it.
+- httpx logs full request URLs at INFO, so `notifier.py` adds a redaction filter on the `httpx` logger for the webhook URL and its secret path parts. Errors are raised without chaining (`from None`) and carry a status code only. Do not log `repr` of the notifier's settings or URL.
 - Tests replace `kaghaz.api.main.extract_document` with a fake (`conftest.py`); no live LLM.
