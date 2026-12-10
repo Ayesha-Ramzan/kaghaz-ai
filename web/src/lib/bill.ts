@@ -1,6 +1,6 @@
 /**
- * Shapes of an extracted bill, mirroring kaghaz/schemas. The API does not serve
- * them yet; `Finding` is a placeholder until the checks module defines one.
+ * Shapes of an extracted bill and its findings, mirroring kaghaz/schemas and
+ * kaghaz/checks (HTTP contract: kb/modules/api.md).
  */
 
 export interface Field {
@@ -33,13 +33,19 @@ export type BillFieldName =
 export type Bill = Record<BillFieldName, Field>;
 
 export interface Finding {
-  id: string;
-  verdict: "problem" | "unsure" | "consistent";
-  title: string;
-  detail: string;
-  arithmetic: string;
-  evidence: BillFieldName[];
+  code: string;
+  severity: "info" | "warning" | "problem";
+  /** "unsure" means the check could not decide; it is never a soft "ok". */
+  status: "flagged" | "ok" | "unsure";
   confidence: "high" | "medium" | "low";
+  title: string;
+  evidence: {
+    items: { field: BillFieldName; value: string; page: number; quote: string }[];
+    arithmetic: string;
+    missing_fields: string[];
+    /** Charge lines the bill does not have; counted as 0 in the arithmetic. */
+    not_printed_fields: string[];
+  };
 }
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
