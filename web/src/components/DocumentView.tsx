@@ -33,7 +33,7 @@ export function DocumentView({ document }: { document: ApiDocument | null }) {
         </p>
       )}
       <BillFields bill={document.fields} />
-      {document.findings.length > 0 && <Findings findings={document.findings} bill={document.fields} />}
+      {document.findings.length > 0 && <Findings findings={document.findings} />}
     </div>
   );
 }

@@ -25,11 +25,11 @@ describe("document view", () => {
     expect(html).toContain("Sample data.");
   });
 
-  it("shows unsure as unsure, with arithmetic, confidence and evidence", () => {
-    expect(html).toContain("Unsure · low confidence");
-    expect(html).toContain("= 7,770 (bill says 7,950)");
-    expect(html).toContain("Evidence from the bill");
-    expect(html).not.toContain("Looks wrong");
+  it("shows the sample findings with badge, confidence, arithmetic and evidence", () => {
+    expect(html).toContain("Please check · high confidence");
+    expect(html).toContain("bill asks for 180 more");
+    expect(html).toContain("Payable within due date 7,950");
+    expect(html.indexOf("do not add up")).toBeLessThan(html.indexOf("units match"));
   });
 
   it("says why a field is missing", () => {

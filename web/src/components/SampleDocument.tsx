@@ -24,7 +24,7 @@ export function SampleDocument() {
         <div className="min-w-0 space-y-4">
           <BillFields bill={sampleBill} />
           <UrduPanel paragraphs={sampleExplanation} />
-          <Findings findings={sampleFindings} bill={sampleBill} />
+          <Findings findings={sampleFindings} />
         </div>
       </div>
     </>

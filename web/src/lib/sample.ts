@@ -1,5 +1,5 @@
 /** An invented bill for the demo page. Matches public/sample-bill.svg. */
-import type { Bill, Field, Finding } from "./bill";
+import type { Bill, BillFieldName, Field, Finding } from "./bill";
 
 const read = (value: string, quote: string): Field => ({
   value,
@@ -28,43 +28,62 @@ export const sampleBill: Bill = {
   amount_after_due_date: read("8745", "Payable after due date 8,745"),
 };
 
+/** Evidence taken from the sample bill, so it cannot drift from the fields above. */
+const cite = (...names: BillFieldName[]) =>
+  names.map((field) => {
+    const { value, evidence } = sampleBill[field];
+    return { field, value: value!, ...evidence! };
+  });
+
 export const sampleFindings: Finding[] = [
   {
-    id: "components",
-    verdict: "unsure",
-    title: "Charges do not add up to the total",
-    detail:
-      "The charges we could read come to PKR 180 less than the amount payable. A charge we did not read could explain it, so we cannot say it is wrong.",
-    arithmetic: "6,000 + 450 + 1,170 + 90 + 35 + 25 + 0 = 7,770 (bill says 7,950)",
-    evidence: [
-      "energy_charges",
-      "fpa",
-      "gst",
-      "electricity_duty",
-      "tv_fee",
-      "meter_rent",
-      "arrears",
-      "amount_within_due_date",
-    ],
-    confidence: "low",
-  },
-  {
-    id: "units",
-    verdict: "consistent",
-    title: "Units match the meter readings",
-    detail: "The units billed equal the difference between the two readings.",
-    arithmetic: "12,450 − 12,150 = 300",
-    evidence: ["present_reading", "previous_reading", "units"],
+    code: "units_match",
+    severity: "info",
+    status: "ok",
     confidence: "high",
+    title: "The units match the meter readings",
+    evidence: {
+      items: cite("present_reading", "previous_reading", "units"),
+      arithmetic: "12450 - 12150 = 300",
+      missing_fields: [],
+      not_printed_fields: [],
+    },
   },
   {
-    id: "surcharge",
-    verdict: "consistent",
-    title: "Late payment amount looks plausible",
-    detail: "The extra amount after the due date is 10% of the bill.",
-    arithmetic: "8,745 − 7,950 = 795 (10% of 7,950)",
-    evidence: ["amount_after_due_date", "amount_within_due_date"],
+    code: "components_sum",
+    severity: "problem",
+    status: "flagged",
+    confidence: "high",
+    title: "The charges do not add up to the amount payable",
+    evidence: {
+      items: cite(
+        "energy_charges",
+        "fpa",
+        "gst",
+        "electricity_duty",
+        "tv_fee",
+        "meter_rent",
+        "arrears",
+        "amount_within_due_date",
+      ),
+      arithmetic:
+        "7770 = 6000 + 450 + 1170 + 90 + 35 + 25 + 0; the bill's amount within the due date is 7950; the bill asks for 180 more than its charges add up to",
+      missing_fields: [],
+      not_printed_fields: [],
+    },
+  },
+  {
+    code: "late_surcharge",
+    severity: "info",
+    status: "ok",
     confidence: "medium",
+    title: "The late payment surcharge is in a plausible range",
+    evidence: {
+      items: cite("amount_within_due_date", "amount_after_due_date"),
+      arithmetic: "795 = 8745 - 7950, which is 10.00% of 7950",
+      missing_fields: [],
+      not_printed_fields: [],
+    },
   },
 ];
 

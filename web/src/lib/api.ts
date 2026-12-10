@@ -55,6 +55,54 @@ function readFields(raw: unknown): Bill | null {
   ) as Bill;
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+const isOneOf = <T extends string>(options: readonly T[], value: unknown): value is T =>
+  options.includes(value as T);
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+function readItem(raw: unknown): Finding["evidence"]["items"][number] | null {
+  if (!isObject(raw)) return null;
+  const { field, value, page, quote } = raw;
+  if (!isOneOf(Object.keys(FIELD_LABELS) as BillFieldName[], field)) return null;
+  // A number here would already have been through float: refuse it.
+  if (typeof value !== "string" || typeof quote !== "string") return null;
+  if (typeof page !== "number") return null;
+  return { field, value, page, quote };
+}
+
+/**
+ * A finding we do not fully understand is dropped: showing part of one could
+ * turn "wrong" or "could not check" into something that reads like a pass.
+ */
+function readFinding(raw: unknown): Finding | null {
+  if (!isObject(raw) || !isObject(raw.evidence)) return null;
+  const { code, severity, status, confidence, title } = raw;
+  const { items, arithmetic, missing_fields, not_printed_fields = [] } = raw.evidence;
+  if (typeof code !== "string" || typeof title !== "string") return null;
+  if (!isOneOf(["info", "warning", "problem"], severity)) return null;
+  if (!isOneOf(["flagged", "ok", "unsure"], status)) return null;
+  if (!isOneOf(["high", "medium", "low"], confidence)) return null;
+  if (!Array.isArray(items) || typeof arithmetic !== "string") return null;
+  if (!isStrings(missing_fields) || !isStrings(not_printed_fields)) return null;
+  const read = items.map(readItem);
+  if (read.includes(null)) return null;
+  return {
+    code,
+    severity,
+    status,
+    confidence,
+    title,
+    evidence: {
+      items: read as Finding["evidence"]["items"],
+      arithmetic,
+      missing_fields,
+      not_printed_fields,
+    },
+  };
+}
+
 async function request(path: string, init?: RequestInit): Promise<ApiDocument> {
   let response: Response;
   try {
@@ -68,7 +116,9 @@ async function request(path: string, init?: RequestInit): Promise<ApiDocument> {
   return {
     ...body,
     fields: readFields(body.fields),
-    findings: Array.isArray(body.findings) ? body.findings : [],
+    findings: Array.isArray(body.findings)
+      ? (body.findings as unknown[]).map(readFinding).filter((finding) => finding !== null)
+      : [],
     skipped_pages: Number.isInteger(body.skipped_pages) ? body.skipped_pages : 0,
   } as ApiDocument;
 }
