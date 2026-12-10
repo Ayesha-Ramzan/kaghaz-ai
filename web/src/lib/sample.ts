@@ -31,7 +31,7 @@ export const sampleBill: Bill = {
 /** Evidence taken from the sample bill, so it cannot drift from the fields above. */
 const cite = (...names: BillFieldName[]) =>
   names.map((field) => {
-    const { value, evidence } = sampleBill[field];
+    const { value, evidence } = sampleBill[field]!;
     return { field, value: value!, ...evidence! };
   });
 
@@ -85,10 +85,4 @@ export const sampleFindings: Finding[] = [
       not_printed_fields: [],
     },
   },
-];
-
-export const sampleExplanation: string[] = [
-  "یہ نومبر 2026 کا بجلی کا بل ہے۔ آپ نے 300 یونٹ استعمال کیے۔",
-  "آخری تاریخ 24-12-2026 ہے۔ اس تاریخ تک PKR 7,950 ادا کریں۔ دیر ہونے پر PKR 8,745 دینے ہوں گے۔",
-  "ہم جو چارجز پڑھ سکے ان کا جوڑ کل رقم سے PKR 180 کم ہے۔ یہ پکا نہیں کہ بل غلط ہے، اس لیے بل خود بھی دیکھ لیں۔",
 ];

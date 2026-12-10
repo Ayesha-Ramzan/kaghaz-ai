@@ -18,7 +18,7 @@ function isCrossSite(request: Request): boolean {
   return URL.parse(origin)?.host !== request.headers.get("host");
 }
 
-async function forward(path: string, init: RequestInit): Promise<Response> {
+async function forward(path: string, init: RequestInit, timeout = 60_000): Promise<Response> {
   const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
   const headers = new Headers(init.headers);
   headers.set("authorization", `Bearer ${process.env.KAGHAZ_API_TOKEN ?? ""}`);
@@ -28,7 +28,7 @@ async function forward(path: string, init: RequestInit): Promise<Response> {
       ...init,
       headers,
       cache: "no-store",
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch {
     return reply(503, "API is not reachable", API_UNREACHABLE);
@@ -59,4 +59,23 @@ export async function proxyDocument(id: string): Promise<Response> {
   // Digits only, so the id cannot steer the request to another API path.
   if (!/^\d{1,15}$/.test(id)) return reply(404, "Document not found");
   return forward(`/documents/${id}`, { method: "GET" });
+}
+
+// 500 characters of Urdu with JSON escaping fits well inside this.
+const MAX_QUESTION_BYTES = 8 * 1024;
+
+export async function proxyQuestion(request: Request, id: string): Promise<Response> {
+  if (isCrossSite(request)) return reply(403, "Cross-site request refused");
+  if (!/^\d{1,15}$/.test(id)) return reply(404, "Document not found");
+  const length = request.headers.get("content-length") ?? "";
+  if (!/^\d+$/.test(length)) return reply(411, "Content-Length required");
+  if (Number(length) > MAX_QUESTION_BYTES) return reply(413, "Question is too long");
+  const type = request.headers.get("content-type") ?? "";
+  if (!type.startsWith("application/json")) return reply(415, "Expected JSON");
+  // Longer than for other calls: the API asks the language model before it answers.
+  return forward(
+    `/documents/${id}/questions`,
+    { method: "POST", headers: { "content-type": type }, body: await request.arrayBuffer() },
+    120_000,
+  );
 }

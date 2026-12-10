@@ -3,7 +3,15 @@
  * which add the token (see proxy.ts). Shapes follow kb/modules/api.md.
  */
 
-import { FIELD_LABELS, type Bill, type BillFieldName, type Field, type Finding } from "./bill";
+import {
+  documentType,
+  TYPE_FIELDS,
+  type Bill,
+  type BillFieldName,
+  type DocumentType,
+  type Field,
+  type Finding,
+} from "./bill";
 
 export type DocumentStatus = "processing" | "ready" | "failed";
 
@@ -18,6 +26,8 @@ export interface ApiDocument {
   /** null until `ready`, and for rows that became ready before extraction existed. */
   fields: Bill | null;
   findings: Finding[];
+  /** Findings the server sent that this app could not understand. */
+  dropped_findings: number;
   /** PDF pages that were never read; above 0 means amounts may be missing. */
   skipped_pages: number;
 }
@@ -38,19 +48,22 @@ export class ApiError extends Error {
  * One entry per bill field. A key the server did not send, or a malformed
  * entry, becomes "not read" with a reason: never a blank or an invented value.
  */
-function readFields(raw: unknown): Bill | null {
+function readFields(raw: unknown, type: DocumentType): Bill | null {
   if (typeof raw !== "object" || raw === null) return null;
   const entries = raw as Record<string, Partial<Field> | null>;
   return Object.fromEntries(
-    (Object.keys(FIELD_LABELS) as BillFieldName[]).map((name) => {
+    TYPE_FIELDS[type].map((name) => {
       const entry = entries[name];
       const value = typeof entry?.value === "string" ? entry.value : null;
       const evidence = value !== null && entry?.evidence ? entry.evidence : null;
       const reason = typeof entry?.missing_reason === "string" ? entry.missing_reason : null;
-      return [
-        name,
-        { value, evidence, missing_reason: value === null ? (reason ?? "not returned by the server") : null },
-      ];
+      const field: Field = {
+        value,
+        evidence,
+        missing_reason: value === null ? (reason ?? "not returned by the server") : null,
+      };
+      if (value === null && entry?.not_printed === true) field.not_printed = true;
+      return [name, field];
     }),
   ) as Bill;
 }
@@ -62,21 +75,29 @@ const isOneOf = <T extends string>(options: readonly T[], value: unknown): value
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
-function readItem(raw: unknown): Finding["evidence"]["items"][number] | null {
+function readItem(
+  raw: unknown,
+  known: readonly BillFieldName[],
+): Finding["evidence"]["items"][number] | null {
   if (!isObject(raw)) return null;
-  const { field, value, page, quote } = raw;
-  if (!isOneOf(Object.keys(FIELD_LABELS) as BillFieldName[], field)) return null;
+  const { field, value, page, quote, document_id } = raw;
+  if (!isOneOf(known, field)) return null;
   // A number here would already have been through float: refuse it.
   if (typeof value !== "string" || typeof quote !== "string") return null;
   if (typeof page !== "number") return null;
-  return { field, value, page, quote };
+  if (document_id === undefined || document_id === null) return { field, value, page, quote };
+  // It becomes a link, so nothing but a plain id is accepted.
+  if (typeof document_id !== "number" || !Number.isSafeInteger(document_id) || document_id < 1) {
+    return null;
+  }
+  return { field, value, page, quote, document_id };
 }
 
 /**
  * A finding we do not fully understand is dropped: showing part of one could
  * turn "wrong" or "could not check" into something that reads like a pass.
  */
-function readFinding(raw: unknown): Finding | null {
+function readFinding(raw: unknown, known: readonly BillFieldName[]): Finding | null {
   if (!isObject(raw) || !isObject(raw.evidence)) return null;
   const { code, severity, status, confidence, title } = raw;
   const { items, arithmetic, missing_fields, not_printed_fields = [] } = raw.evidence;
@@ -86,7 +107,7 @@ function readFinding(raw: unknown): Finding | null {
   if (!isOneOf(["high", "medium", "low"], confidence)) return null;
   if (!Array.isArray(items) || typeof arithmetic !== "string") return null;
   if (!isStrings(missing_fields) || !isStrings(not_printed_fields)) return null;
-  const read = items.map(readItem);
+  const read = items.map((item) => readItem(item, known));
   if (read.includes(null)) return null;
   return {
     code,
@@ -103,7 +124,25 @@ function readFinding(raw: unknown): Finding | null {
   };
 }
 
-async function request(path: string, init?: RequestInit): Promise<ApiDocument> {
+function readDocument(body: Record<string, unknown>): ApiDocument {
+  const type = documentType(body.type as string | null) ?? "electricity_bill";
+  // Bank findings also cite money-out rows, which are not fields.
+  const known: BillFieldName[] = [...TYPE_FIELDS[type]];
+  if (type === "bank_statement") known.push("debit");
+  const sent: unknown[] = Array.isArray(body.findings) ? body.findings : [];
+  const findings = sent
+    .map((finding) => readFinding(finding, known))
+    .filter((finding) => finding !== null);
+  return {
+    ...body,
+    fields: readFields(body.fields, type),
+    findings,
+    dropped_findings: sent.length - findings.length,
+    skipped_pages: Number.isInteger(body.skipped_pages) ? body.skipped_pages : 0,
+  } as ApiDocument;
+}
+
+async function send(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
   let response: Response;
   try {
     response = await fetch(path, { cache: "no-store", ...init });
@@ -112,25 +151,54 @@ async function request(path: string, init?: RequestInit): Promise<ApiDocument> {
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, body?.code === API_UNREACHABLE);
-  if (typeof body?.id !== "number") throw new ApiError(502);
-  return {
-    ...body,
-    fields: readFields(body.fields),
-    findings: Array.isArray(body.findings)
-      ? (body.findings as unknown[]).map(readFinding).filter((finding) => finding !== null)
-      : [],
-    skipped_pages: Number.isInteger(body.skipped_pages) ? body.skipped_pages : 0,
-  } as ApiDocument;
+  if (!isObject(body)) throw new ApiError(502);
+  return body;
 }
 
-export function uploadDocument(file: File): Promise<ApiDocument> {
+async function request(path: string, init?: RequestInit): Promise<ApiDocument> {
+  const body = await send(path, init);
+  if (typeof body.id !== "number") throw new ApiError(502);
+  return readDocument(body);
+}
+
+export function uploadDocument(file: File, type: DocumentType): Promise<ApiDocument> {
   const form = new FormData();
   form.append("file", file);
+  form.append("document_type", type);
   return request("/api/documents", { method: "POST", body: form });
 }
 
 export function getDocument(id: number): Promise<ApiDocument> {
   return request(`/api/documents/${id}`);
+}
+
+export const MAX_QUESTION_CHARS = 500;
+
+export interface Answer {
+  found: boolean;
+  /** Urdu. */
+  answer: string;
+  /** The agreement's own words. */
+  quotes: string[];
+}
+
+export async function askQuestion(id: number, question: string): Promise<Answer> {
+  const { found, answer, quotes } = await send(`/api/documents/${id}/questions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ question }),
+  });
+  if (typeof found !== "boolean" || typeof answer !== "string" || !isStrings(quotes)) {
+    throw new ApiError(502);
+  }
+  return { found, answer, quotes };
+}
+
+export function questionErrorMessage(error: unknown): string {
+  const status = error instanceof ApiError ? error.status : -1;
+  if (status === 409) return "Questions work only on a rent agreement that has been read.";
+  if (status === 502) return "The question could not be answered right now. Try again.";
+  return errorMessage(error);
 }
 
 export function errorMessage(error: unknown): string {
