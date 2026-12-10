@@ -6,7 +6,7 @@ explain. Nothing in this package logs them.
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 Severity = Literal["info", "warning", "problem"]
 # "unsure" is never a soft "ok": it means the check could not decide.
@@ -23,6 +23,16 @@ class EvidenceItem(BaseModel):
     value: str  # decimal text, never a float
     page: int
     quote: str
+    # Set only when the value was read from another stored bill (history checks).
+    document_id: int | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_document_id(self, handler: SerializerFunctionWrapHandler) -> dict:
+        # Keeps the JSON of single-bill findings exactly as it was.
+        data = handler(self)
+        if data.get("document_id") is None:
+            data.pop("document_id", None)
+        return data
 
 
 class Evidence(BaseModel):

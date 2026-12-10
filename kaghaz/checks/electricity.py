@@ -49,7 +49,7 @@ def _read(
 ) -> tuple[dict[str, Decimal], list[EvidenceItem], list[str], list[str]]:
     """Values, evidence, names of unreadable fields, names of not-printed fields.
 
-    Only the optional charge lines named in `may_be_absent` can be not printed;
+    Works for any bill type. Only the lines named in `may_be_absent` can be not printed;
     for any other field the flag is ignored and the field counts as unreadable
     (the schema already refuses it there, this is the backstop).
     """
@@ -59,7 +59,7 @@ def _read(
     absent: list[str] = []
     for name in names:
         field = getattr(bill, name)
-        if field.not_printed and name in may_be_absent and name in NOT_PRINTABLE_OK:
+        if field.not_printed and name in may_be_absent:
             absent.append(name)
             continue
         if field.value is None or field.evidence is None:
@@ -150,14 +150,16 @@ def check_units(bill: ElectricityBill) -> Finding:
     )
 
 
-def check_components(bill: ElectricityBill) -> Finding:
-    # Only the charge lines a bill may lack can be absent; energy charges and the
+def check_components(
+    bill, components=COMPONENTS, may_be_absent=NOT_PRINTABLE_OK
+) -> Finding:
+    # Only the charge lines a bill may lack can be absent; the main charge and the
     # amount payable are always required.
     v, items, missing, absent = _read(
-        bill, (*COMPONENTS, "amount_within_due_date"), may_be_absent=NOT_PRINTABLE_OK
+        bill, (*components, "amount_within_due_date"), may_be_absent=may_be_absent
     )
-    known = sum((v[n] for n in COMPONENTS if n in v), Decimal(0))
-    terms = " + ".join(_signed(v[n]) for n in COMPONENTS if n in v) or "0"
+    known = sum((v[n] for n in components if n in v), Decimal(0))
+    terms = " + ".join(_signed(v[n]) for n in components if n in v) or "0"
     assumed = "".join(f"; {n} not printed, counted as 0" for n in absent)
 
     if missing:
