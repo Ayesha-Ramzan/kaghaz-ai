@@ -2,7 +2,14 @@
 
 from typing import Generic, Self, TypeVar
 
-from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 from pydantic import Field as PydanticField
 
 T = TypeVar("T")
@@ -53,3 +60,14 @@ class Field(BaseModel, Generic[T]):
         elif self.missing_reason is not None:
             raise ValueError("a present value cannot have a missing_reason")
         return self
+
+
+def _must_be_on_the_bill(field: Field) -> Field:
+    if field.not_printed:
+        raise ValueError("this field cannot be marked not printed")
+    return field
+
+
+# For fields every bill must carry: they can be read or unreadable, never
+# "not printed", so no check can treat them as zero.
+REQUIRED = AfterValidator(_must_be_on_the_bill)
