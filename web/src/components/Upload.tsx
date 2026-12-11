@@ -82,10 +82,10 @@ export function Upload({ processing = false, onUploaded }: {
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {(Object.keys(DOCUMENT_TYPES) as DocumentType[]).map((value) => (
             <label key={value}
-              className="flex min-h-20 cursor-pointer flex-col items-start justify-center gap-2 rounded-xl border border-stone-200 px-3 py-2.5 text-sm font-semibold text-stone-700 hover:border-emerald-700 has-[:checked]:border-emerald-700 has-[:checked]:bg-emerald-50 has-[:checked]:text-emerald-950 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700">
+              className="group flex min-h-21 cursor-pointer flex-col items-start justify-center gap-2 rounded-xl border border-emerald-900/12 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700 transition-colors hover:border-emerald-600 has-[:checked]:border-emerald-700 has-[:checked]:bg-emerald-50 has-[:checked]:text-emerald-950 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700">
               <input type="radio" name="document-type" value={value} checked={type === value}
                 onChange={() => setType(value)} className="sr-only" />
-              <DocumentIcon type={value} />
+              <span className="icon-tile size-8 group-has-[:checked]:bg-emerald-100"><DocumentIcon type={value} /></span>
               <span>{typeLabel(locale, value)}</span>
             </label>
           ))}
@@ -94,15 +94,15 @@ export function Upload({ processing = false, onUploaded }: {
       <div
         onDragOver={(event) => {
           event.preventDefault();
-          setOver(true);
+          if (!working) setOver(true);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={drop}
-        className={`flex flex-col items-center gap-3 rounded-xl border border-dashed p-5 text-center sm:py-7 ${
-          over ? "border-emerald-700 bg-emerald-50" : "border-stone-300 bg-stone-50"
+        className={`flex flex-col items-center gap-3 rounded-xl border border-dashed p-4 text-center sm:py-4 ${
+          over ? "border-emerald-700 bg-emerald-50" : "border-emerald-900/20 bg-emerald-50/40"
         }`}
       >
-        <span className="grid size-10 place-items-center rounded-xl bg-white text-emerald-800">
+        <span className="icon-tile size-11 bg-white">
           <Icon name="upload" />
         </span>
         <p className="hidden text-sm font-semibold text-stone-700 pointer-fine:block">{translate("upload.drag")}</p>
@@ -120,8 +120,8 @@ export function Upload({ processing = false, onUploaded }: {
         </div>
         <p className="text-center text-xs text-stone-500">{translate("upload.hint")}</p>
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
-        {file && <p className="me-auto min-w-0 max-w-full break-all text-sm text-stone-700"><bdi>{file.name}</bdi></p>}
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+        {file && <p className="me-auto inline-flex min-w-0 max-w-full items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-sm text-emerald-950"><Icon name="paper" className="size-4" /><bdi className="break-all">{file.name}</bdi></p>}
         <button
           type="button"
           onClick={send}

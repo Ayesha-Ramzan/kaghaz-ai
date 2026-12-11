@@ -58,7 +58,7 @@ export function DocumentSummary({ bill, type, status = "ready", locale = DEFAULT
   const title = provider?.evidence && provider.value ? provider.value : label;
   return (
     <section className="surface overflow-hidden" aria-label={t(locale, "summary.aria")}>
-      <div className="flex items-center gap-3 bg-emerald-950 px-4 py-4 text-white sm:px-6">
+      <div className="flex items-center gap-3 bg-linear-to-br from-emerald-900 to-emerald-950 px-4 py-4 text-white">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15">
           <DocumentIcon type={type} />
         </span>
@@ -70,7 +70,7 @@ export function DocumentSummary({ bill, type, status = "ready", locale = DEFAULT
       </div>
       {bill && <dl className="grid grid-cols-2 divide-x divide-stone-200">
         {PROMINENT[type].map((name) => (
-          <div key={name} className="min-w-0 space-y-1 p-4 sm:p-6">
+          <div key={name} className="min-w-0 space-y-1 p-3.5 sm:p-4">
             <dt className="text-xs font-semibold text-stone-600">{fieldLabel(locale, name)}</dt>
             <dd className="text-emerald-950"><Value bill={bill} name={name} big locale={locale} /></dd>
           </div>
@@ -89,9 +89,9 @@ export function BillFields({ bill, type, locale = DEFAULT_LOCALE }: {
   return (
     <section className="surface overflow-hidden">
       <h2 className="border-b border-stone-200 px-4 py-3 text-lg font-semibold text-emerald-950">{t(locale, "details.heading")}</h2>
-      <dl className="grid divide-y divide-stone-200 sm:grid-cols-2">
+      <dl className="grid grid-cols-1 gap-px bg-emerald-950/10 lg:grid-cols-2">
         {rest.map((name) => (
-          <div key={name} className="min-w-0 space-y-1 px-4 py-3 sm:border-b sm:odd:border-r sm:border-stone-200">
+          <div key={name} className="min-w-0 space-y-1 bg-white px-4 py-3">
             <dt className="text-xs font-medium text-stone-600">{fieldLabel(locale, name)}</dt>
             <dd>
               <Value bill={bill} name={name} locale={locale} />

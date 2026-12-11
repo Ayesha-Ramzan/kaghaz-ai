@@ -37,8 +37,8 @@
   inline-size: 2.2rem;
   block-size: 2.2rem;
   border-radius: 50%;
-  background: #c5f0dc;
-  color: #064437;
+  background: #c6f078;
+  color: #14361d;
 }
 
 .panel {
@@ -178,48 +178,163 @@
   text-decoration: underline;
 }
 
+.chat {
+  display: grid;
+  gap: .75rem;
+}
+
 .mode {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: .25rem;
-  padding: .25rem;
-  border: 1px solid #e1e9e4;
-  border-radius: .85rem;
-  background: #eaf1ec;
+  gap: .35rem;
+  border-block-end: 1px solid #dce6df;
 }
 
 .mode button {
+  position: relative;
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  gap: .5rem;
-  min-block-size: 2.45rem;
-  padding: .25rem .55rem;
-  border-radius: .65rem;
-  color: #355a4e;
-  font-size: .85rem;
+  gap: .48rem;
+  min-block-size: 2.75rem;
+  color: #45665b;
+  font-size: .86rem;
   font-weight: 650;
 }
 
-.mode button:hover {
-  color: #073e31;
-  background: #f5faf7;
+.mode button[aria-pressed="true"] {
+  color: #0c4b3b;
 }
 
-.mode button[aria-pressed="true"] {
-  background: white;
-  color: #0c4b3b;
-  box-shadow: 0 1px 3px #0c332326;
+.mode button[aria-pressed="true"]::after {
+  position: absolute;
+  inset-inline: .45rem;
+  inset-block-end: -1px;
+  block-size: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #147759;
+  content: "";
+}
+
+.mode button:hover {
+  background: #edf5ef;
+}
+
+.callStage {
+  display: grid;
+  justify-items: center;
+  gap: .45rem;
+  padding-block: .25rem .15rem;
+  color: #48665b;
+  font-size: .76rem;
+}
+
+.callMark {
+  display: grid;
+  place-items: center;
+  inline-size: 3.15rem;
+  block-size: 3.15rem;
+  border-radius: 50%;
+  background: #0a4a3b;
+  color: #f3fff8;
+  box-shadow: 0 0 0 .35rem #e0f0e5;
+}
+
+.callMark[data-listening="true"] {
+  background: #167459;
+  box-shadow: 0 0 0 .4rem #caedda;
+}
+
+.callFooter, .messageFooter {
+  display: grid;
+  gap: .5rem;
+}
+
+.callFooter {
+  text-align: center;
+}
+
+.callButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  min-block-size: 2.7rem;
+  border-radius: 999px;
+  background: #0a4a3b;
+  color: white;
+  font-size: .86rem;
+  font-weight: 700;
+}
+
+.callButton:hover:not(:disabled) {
+  background: #0f634e;
+}
+
+.callButton:disabled {
+  background: #e0eae4;
+  color: #4a665d;
+}
+
+.callButton[data-active="true"] {
+  background: #8c3025;
+}
+
+.callButton[data-active="true"]:hover {
+  background: #74271f;
+}
+
+.storage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .35rem .6rem;
+  color: #48665b;
+  font-size: .72rem;
+}
+
+.storage label {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+}
+
+.storage input {
+  accent-color: #146448;
+}
+
+.storage button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.storage button:disabled {
+  color: #63786c;
 }
 
 .thread {
   display: grid;
   gap: .7rem;
-  max-block-size: min(15rem, 39dvh);
+  min-block-size: 2.25rem;
+  max-block-size: min(16rem, 36dvh);
   overflow: auto;
   padding: .1rem .15rem .25rem;
   scrollbar-width: thin;
   scrollbar-color: #a9c9ba transparent;
+}
+
+.thread:empty {
+  display: none;
+}
+
+.bubbleMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-block-end: .15rem;
+  color: inherit;
+  font-size: .71rem;
+  opacity: .84;
 }
 
 .exchange {
@@ -288,48 +403,13 @@
   color: #3c534b;
 }
 
-.voice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .45rem;
-}
-
-.voice button {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  min-block-size: 2.35rem;
-  padding: .3rem .63rem;
-  border: 1px solid #d4e1d9;
-  border-radius: 999px;
-  background: white;
-  color: #155e48;
-  font-size: .78rem;
-  font-weight: 650;
-}
-
-.voice button:hover {
-  border-color: #80b6a2;
-}
-
-.voice button:disabled {
-  opacity: .55;
-}
-
-.voice button[aria-pressed="true"] {
-  border-color: #a63b32;
-  background: #fff1ec;
-  color: #922d23;
-}
-
 .composer {
   display: flex;
   align-items: end;
   gap: .4rem;
   padding: .32rem;
   border: 1px solid #d4dfd9;
-  border-radius: .95rem;
+  border-radius: 1.25rem;
   background: white;
 }
 
@@ -357,7 +437,8 @@
   gap: .38rem;
   min-block-size: 2.5rem;
   padding: .45rem .65rem;
-  border-radius: .68rem;
+  inline-size: 2.5rem;
+  border-radius: 50%;
   background: #0a5a47;
   color: white;
   font-size: .8rem;

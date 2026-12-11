@@ -33,9 +33,9 @@ export function HomeUpload({ activeId }: { activeId: number | null }) {
 
   return (
     <section dir={isRtl(locale) ? "rtl" : "ltr"} className="surface p-4 sm:p-6" aria-labelledby="upload-heading">
-      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-emerald-900/10 pb-3">
         <h2 id="upload-heading" className="text-xl font-bold text-emerald-950">{t(locale, "home.upload")}</h2>
-        <Link href="/documents/sample" className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-800 hover:underline">
+        <Link href="/documents/sample" className="control-link">
           {t(locale, "home.sample")} <Icon name="arrow" className="size-4" />
         </Link>
       </div>
@@ -46,7 +46,7 @@ export function HomeUpload({ activeId }: { activeId: number | null }) {
       {failed && <div role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm">
         <DocumentView document={document} locale={locale} />
       </div>}
-      <p className="mt-4 text-xs leading-relaxed text-stone-600">{t(locale, "home.storageNote")}</p>
+      <p className="mt-4 border-t border-emerald-900/10 pt-3 text-xs leading-relaxed text-stone-600">{t(locale, "home.storageNote")}</p>
     </section>
   );
 }
