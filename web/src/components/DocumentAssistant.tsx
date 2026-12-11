@@ -8,10 +8,9 @@ import { typeLabel } from "@/lib/i18n";
 import { makeRecognition, speechLanguage, type Recognition } from "@/lib/speech";
 import { Icon } from "./Icon";
 import { useLocale } from "./LanguageProvider";
+import styles from "./DocumentAssistant.module.css";
 
 type Exchange = { question: string; answer?: Answer };
-
-const secondary = "rounded-lg border border-stone-300 px-3 py-1.5 text-sm font-semibold hover:bg-stone-100 disabled:opacity-60";
 
 export function DocumentAssistant() {
   const locale = useLocale();
@@ -32,20 +31,22 @@ export function DocumentAssistant() {
         type="button"
         onClick={show}
         aria-haspopup="dialog"
-        className="fixed right-4 bottom-4 z-20 inline-flex items-center gap-2 rounded-full bg-emerald-900 px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-emerald-800 sm:right-6 sm:bottom-6"
+        className={styles.launcher}
       >
-        <Icon name="chat" className="size-5" /> {copy.title}
+        <span className={styles.launcherMark}><Icon name="chat" className="size-[1.15rem]" /></span>
+        {copy.title}
       </button>
       <dialog
         ref={dialog}
         aria-labelledby="assistant-title"
         onClose={() => setOpen(false)}
-        className="fixed inset-auto right-3 bottom-3 m-0 max-h-[calc(100dvh_-_1.5rem)] w-[min(28rem,calc(100%_-_1.5rem))] max-w-none overflow-auto rounded-2xl border border-stone-200 bg-white p-4 shadow-xl backdrop:bg-stone-950/30 sm:p-5"
+        className={styles.panel}
       >
-        <header className="mb-3 flex items-center justify-between gap-3">
-          <h2 id="assistant-title" className="font-bold text-emerald-950">{copy.title}</h2>
+        <header className={styles.header}>
+          <span className={styles.headerMark}><Icon name="chat" className="size-5" /></span>
+          <h2 id="assistant-title">{copy.title}</h2>
           <button type="button" aria-label={copy.close} onClick={() => dialog.current?.close()}
-            className="rounded-lg p-2 hover:bg-stone-100">
+            className={styles.close}>
             <Icon name="close" className="size-4" />
           </button>
         </header>
@@ -92,27 +93,30 @@ function AssistantSession({ initialId }: { initialId: string }) {
   }
 
   return (
-    <div className="space-y-3">
-      <label className="block text-sm font-semibold">
-        {copy.document}
-        <select value={id} onChange={(event) => setId(event.target.value)}
-          className="mt-1 block w-full rounded-lg border border-stone-300 bg-white px-2 py-2 font-normal">
-          <option value="">{copy.choose}</option>
-          {initialId && !documents.some((row) => String(row.id) === initialId) && (
-            <option value={initialId}>{copy.document} #{initialId}</option>
-          )}
-          {documents.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.summary?.title || (row.type ? typeLabel(locale, row.type) : copy.document)} #{row.id}
-            </option>
-          ))}
-        </select>
-      </label>
-      {cursor !== null && <button type="button" className={secondary} disabled={loading} onClick={more}>{copy.more}</button>}
-      {loading && <p role="status" className="text-sm text-stone-600">{copy.loading}</p>}
-      {listError && <p role="alert" className="text-sm text-red-800">{copy.failed}</p>}
+    <div className={`${styles.body} space-y-3`}>
+      <div>
+        <label htmlFor="assistant-document" className={styles.documentLabel}>{copy.document}</label>
+        <div className={styles.documentControl}>
+          <span className={styles.fieldMark}><Icon name="paper" className="size-4" /></span>
+          <select id="assistant-document" value={id} onChange={(event) => setId(event.target.value)}>
+            <option value="">{copy.choose}</option>
+            {initialId && !documents.some((row) => String(row.id) === initialId) && (
+              <option value={initialId}>{copy.document} #{initialId}</option>
+            )}
+            {documents.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.summary?.title || (row.type ? typeLabel(locale, row.type) : copy.document)} #{row.id}
+              </option>
+            ))}
+          </select>
+          <Icon name="chevron" className={`${styles.chevron} size-4`} />
+        </div>
+      </div>
+      {cursor !== null && <button type="button" className={styles.pagination} disabled={loading} onClick={more}>{copy.more}</button>}
+      {loading && <p role="status" className={styles.caption}>{copy.loading}</p>}
+      {listError && <p role="alert" className={styles.notice}>{copy.failed}</p>}
       {!id && !loading && !listError && documents.length === 0 && cursor === null && (
-        <p className="text-sm text-stone-600">{copy.empty}</p>
+        <p className={styles.caption}>{copy.empty}</p>
       )}
       <AssistantChat key={id} id={id} />
     </div>
@@ -132,12 +136,17 @@ function AssistantChat({ id }: { id: string }) {
   const recognition = useRef<Recognition | null>(null);
   const utterance = useRef<SpeechSynthesisUtterance | null>(null);
   const requestPending = useRef(false);
+  const thread = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => {
     recognition.current?.abort();
     recognition.current = null;
     if (utterance.current) window.speechSynthesis?.cancel();
   }, []);
+
+  useEffect(() => {
+    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [exchanges]);
 
   function changeMode(next: typeof mode) {
     recognition.current?.abort();
@@ -233,55 +242,59 @@ function AssistantChat({ id }: { id: string }) {
   const lastAnswer = exchanges.at(-1)?.answer;
   return (
     <div className="space-y-3">
-      <div className="inline-flex gap-1 rounded-xl bg-stone-100 p-1">
+      <div className={styles.mode}>
         {(["message", "voice"] as const).map((item) => (
-          <button key={item} type="button" aria-pressed={mode === item} onClick={() => changeMode(item)}
-            className="rounded-lg px-3 py-1.5 text-sm font-semibold aria-pressed:bg-white aria-pressed:text-emerald-950 aria-pressed:shadow-sm">
+          <button key={item} type="button" aria-pressed={mode === item} onClick={() => changeMode(item)}>
+            <Icon name={item === "message" ? "chat" : "mic"} className="size-4" />
             {copy[item]}
           </button>
         ))}
       </div>
-      <p className="text-xs text-stone-600">{copy.privacy}</p>
-      {exchanges.length > 0 && <div aria-live="polite" className="max-h-64 space-y-3 overflow-y-auto">
+      {exchanges.length > 0 && <div ref={thread} aria-live="polite" className={styles.thread}>
         {exchanges.map(({ question: text, answer }, index) => (
-          <div key={index} className="space-y-2 rounded-xl border border-stone-200 p-3 text-sm">
-            <p dir="auto" className="break-words font-semibold text-emerald-950">{text}</p>
-            <p dir="auto" className="break-words">{answer?.found ? answer.answer : copy.notFound}</p>
-            {!!answer?.quotes.length && <details>
-              <summary className="cursor-pointer font-semibold text-emerald-800">{copy.sources}</summary>
-              <ul className="space-y-1 pt-1 text-xs text-stone-700">
-                {answer.quotes.map((quote, row) => <li key={row} dir="auto" className="break-words">“{quote}”</li>)}
-              </ul>
-            </details>}
+          <div key={index} className={styles.exchange}>
+            <div className={styles.question}><p dir="auto">{text}</p></div>
+            <div className={styles.response}>
+              <span className={styles.assistantMark}><Icon name="chat" className="size-4" /></span>
+              <div className={styles.answer}>
+                <p dir="auto">{answer?.found ? answer.answer : copy.notFound}</p>
+                {!!answer?.quotes.length && <details className={styles.sources}>
+                  <summary>{copy.sources}</summary>
+                  <ul>
+                    {answer.quotes.map((quote, row) => <li key={row} dir="auto">“{quote}”</li>)}
+                  </ul>
+                </details>}
+              </div>
+            </div>
           </div>
         ))}
       </div>}
       {mode === "voice" && <div className="space-y-2">
-        <p className="text-xs text-stone-600">{copy.voicePrivacy}</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!id || pending} aria-pressed={listening} onClick={listen}
-            className={`${secondary} inline-flex items-center gap-2 aria-pressed:border-red-700 aria-pressed:text-red-800`}>
+        <div className={styles.voice}>
+          <button type="button" disabled={!id || pending} aria-pressed={listening} onClick={listen}>
             <Icon name="mic" className="size-4" /> {listening ? copy.stopMic : copy.mic}
           </button>
-          {lastAnswer?.found && <button type="button" onClick={() => read(lastAnswer.answer)} className={secondary}>
-            {speaking ? copy.stopAudio : copy.listen}
+          {lastAnswer?.found && <button type="button" onClick={() => read(lastAnswer.answer)} aria-pressed={speaking}>
+            <Icon name="audio" className="size-4" /> {speaking ? copy.stopAudio : copy.listen}
           </button>}
         </div>
+        <p className={styles.caption}>{copy.voicePrivacy}</p>
       </div>}
-      <form onSubmit={ask} className="flex items-end gap-2">
-        <label className="min-w-0 flex-1 text-sm font-semibold">
-          {copy.question}
-          <textarea value={question} onChange={(event) => setQuestion(event.target.value)}
-            dir="auto" rows={2} maxLength={MAX_QUESTION_CHARS} disabled={pending}
-            className="mt-1 block w-full rounded-lg border border-stone-300 p-2 font-normal" />
-        </label>
-        <button disabled={!id || !question.trim() || pending || listening}
-          className="rounded-lg bg-emerald-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+      <form onSubmit={ask} className={styles.composer}>
+        <label htmlFor="assistant-question" className="sr-only">{copy.question}</label>
+        <textarea id="assistant-question" value={question} onChange={(event) => setQuestion(event.target.value)}
+          placeholder={copy.question} dir="auto" rows={2} maxLength={MAX_QUESTION_CHARS} disabled={pending} />
+        <button type="submit" className={styles.send} disabled={!id || !question.trim() || pending || listening}>
+          <Icon name="send" className="size-4" />
           {copy.send}
         </button>
       </form>
-      {pending && <p role="status" className="text-sm text-stone-600">{copy.thinking}</p>}
-      {error && <p role="alert" className="text-sm text-red-800">{copy[error]}</p>}
+      {pending && <p role="status" className={`${styles.caption} inline-flex items-center gap-2`}>
+        <span aria-hidden="true" className="size-3 rounded-full border-2 border-emerald-200 border-t-emerald-800 motion-safe:animate-spin" />
+        {copy.thinking}
+      </p>}
+      {error && <p role="alert" className={styles.notice}>{copy[error]}</p>}
+      <p className={styles.caption}>{copy.privacy}</p>
     </div>
   );
 }
