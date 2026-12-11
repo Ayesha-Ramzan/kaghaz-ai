@@ -1,4 +1,5 @@
-import { displayValue, FIELD_LABELS, type BillFieldName, type Finding } from "@/lib/bill";
+import Link from "next/link";
+import { displayValue, FIELD_LABELS, type Finding } from "@/lib/bill";
 
 const STATUSES = {
   flagged: { badge: "Please check", style: "border-2 border-amber-500 bg-amber-50" },
@@ -8,7 +9,17 @@ const STATUSES = {
 const STATUS_ORDER = ["flagged", "unsure", "ok"];
 const SEVERITY_ORDER = ["problem", "warning", "info"];
 
-const label = (name: string) => FIELD_LABELS[name as BillFieldName] ?? name;
+/** Names the checks use for things that are not bill fields. */
+const OTHER_NAMES: Record<string, string> = {
+  fee_lines: "Fee lines",
+  debit_lines: "Payment lines",
+};
+
+function label(name: string): string {
+  if (name.startsWith("previous.")) return `Previous bill: ${label(name.slice(9))}`;
+  if (Object.hasOwn(FIELD_LABELS, name)) return FIELD_LABELS[name as keyof typeof FIELD_LABELS];
+  return Object.hasOwn(OTHER_NAMES, name) ? OTHER_NAMES[name] : name;
+}
 
 function sorted(findings: Finding[]): Finding[] {
   return [...findings].sort(
@@ -18,7 +29,7 @@ function sorted(findings: Finding[]): Finding[] {
   );
 }
 
-export function Findings({ findings }: { findings: Finding[] }) {
+export function Findings({ findings, noun = "bill" }: { findings: Finding[]; noun?: string }) {
   return (
     <section>
       <h2 className="font-semibold">Ghalat charge? What we checked</h2>
@@ -36,7 +47,7 @@ export function Findings({ findings }: { findings: Finding[] }) {
             )}
             {evidence.missing_fields.length > 0 && (
               <p className="mt-1 text-sm">
-                Not read from the bill: {evidence.missing_fields.map(label).join(", ")}
+                Not read from the {noun}: {evidence.missing_fields.map(label).join(", ")}
               </p>
             )}
             {evidence.not_printed_fields.length > 0 && (
@@ -51,8 +62,13 @@ export function Findings({ findings }: { findings: Finding[] }) {
             )}
             {evidence.items.length > 0 && (
               <ul className="mt-2 space-y-1 text-sm">
-                {evidence.items.map(({ field, value, page, quote }) => (
-                  <li key={field} className="break-words">
+                {evidence.items.map(({ field, value, page, quote, document_id }, row) => (
+                  <li key={row} className="break-words">
+                    {document_id !== undefined && (
+                      <Link href={`/documents/${document_id}`} className="underline">
+                        Earlier bill ·{" "}
+                      </Link>
+                    )}
                     {FIELD_LABELS[field]}: <strong>{displayValue(field, value)}</strong>
                     <span className="text-stone-500">
                       {" "}

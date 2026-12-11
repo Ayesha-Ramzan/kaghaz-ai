@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ChangeEvent, type DragEvent } from "react";
 import { ApiError, errorMessage, MAX_UPLOAD_BYTES, uploadDocument } from "@/lib/api";
+import { DOCUMENT_TYPES, type DocumentType } from "@/lib/bill";
 
 const button = "block w-full cursor-pointer rounded-lg px-4 py-3 text-center font-semibold";
 
@@ -11,6 +12,7 @@ export function Upload() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
+  const [type, setType] = useState<DocumentType>("electricity_bill");
   const [error, setError] = useState<{ text: string; offline: boolean } | null>(null);
 
   // A file dropped beside the box would otherwise replace the app with that file.
@@ -33,7 +35,7 @@ export function Upload() {
     }
     setBusy(true);
     try {
-      const document = await uploadDocument(file);
+      const document = await uploadDocument(file, type);
       router.push(`/documents/${document.id}`);
     } catch (cause) {
       const offline = cause instanceof ApiError && cause.unreachable;
@@ -55,6 +57,21 @@ export function Upload() {
 
   return (
     <div>
+      <label className="mb-3 block text-sm font-medium">
+        Document type
+        <select
+          value={type}
+          disabled={busy}
+          onChange={(event) => setType(event.target.value as DocumentType)}
+          className="mt-1 block w-full rounded-lg border border-stone-300 bg-white p-3 text-base font-normal"
+        >
+          {Object.entries(DOCUMENT_TYPES).map(([value, name]) => (
+            <option key={value} value={value}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
       <div
         onDragOver={(event) => {
           event.preventDefault();
@@ -66,7 +83,7 @@ export function Upload() {
           over ? "border-emerald-700 bg-emerald-50" : "border-stone-300 bg-white"
         }`}
       >
-        <p className="hidden text-center text-stone-600 md:block">Drag a bill here, or</p>
+        <p className="hidden text-center text-stone-600 md:block">Drag a document here, or</p>
         {/* Camera only on touch devices: desktops ignore `capture`. */}
         <label className={`${button} bg-emerald-800 text-white pointer-fine:hidden`}>
           Take a photo

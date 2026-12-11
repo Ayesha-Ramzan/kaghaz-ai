@@ -27,21 +27,21 @@ const upload = (headers: Record<string, string> = {}) =>
 describe("client", () => {
   it("posts the file as multipart field `file`", async () => {
     const mock = stubFetch(async () => Response.json({ id: 7 }, { status: 202 }));
-    await expect(uploadDocument(file)).resolves.toMatchObject({ id: 7 });
+    await expect(uploadDocument(file, "electricity_bill")).resolves.toMatchObject({ id: 7 });
     expect(mock.mock.calls[0][0]).toBe("/api/documents");
     expect((mock.mock.calls[0][1]?.body as FormData).has("file")).toBe(true);
   });
 
   it("flags only an unreachable API, so a rejected file never offers the sample", async () => {
     stubFetch(async () => Response.json({ code: "api_unreachable" }, { status: 503 }));
-    await expect(uploadDocument(file)).rejects.toMatchObject({ unreachable: true });
+    await expect(uploadDocument(file, "electricity_bill")).rejects.toMatchObject({ unreachable: true });
     stubFetch(async () => Response.json({ detail: "no" }, { status: 415 }));
-    await expect(uploadDocument(file)).rejects.toMatchObject({ status: 415, unreachable: false });
+    await expect(uploadDocument(file, "electricity_bill")).rejects.toMatchObject({ status: 415, unreachable: false });
   });
 
   it("does not accept a success reply without a document", async () => {
     stubFetch(async () => new Response("<html>", { status: 200 }));
-    await expect(uploadDocument(file)).rejects.toBeInstanceOf(ApiError);
+    await expect(uploadDocument(file, "electricity_bill")).rejects.toBeInstanceOf(ApiError);
   });
 });
 

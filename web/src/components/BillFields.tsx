@@ -1,15 +1,28 @@
-import { displayValue, FIELD_LABELS, type Bill, type BillFieldName } from "@/lib/bill";
+import {
+  displayValue,
+  FIELD_LABELS,
+  TYPE_FIELDS,
+  type Bill,
+  type BillFieldName,
+  type DocumentType,
+} from "@/lib/bill";
 
-const PROMINENT: BillFieldName[] = ["due_date", "amount_within_due_date"];
+const PROMINENT: Record<DocumentType, BillFieldName[]> = {
+  electricity_bill: ["due_date", "amount_within_due_date"],
+  gas_bill: ["due_date", "amount_within_due_date"],
+  rent_agreement: ["rent_amount", "end_date"],
+  bank_statement: ["opening_balance", "closing_balance"],
+};
 
 function Value({ bill, name, big }: { bill: Bill; name: BillFieldName; big?: boolean }) {
-  const { value, evidence, missing_reason } = bill[name];
+  const { value = null, evidence, missing_reason, not_printed } = bill[name] ?? {};
+  if (not_printed) return <p className="text-sm text-stone-600">Not on this bill</p>;
   if (value === null) {
     return <p className="text-sm text-amber-800">Not read: {missing_reason}</p>;
   }
   return (
     <>
-      <p className={big ? "text-xl font-bold" : "font-medium"}>{displayValue(name, value)}</p>
+      <p className={`break-words ${big ? "text-xl font-bold" : "font-medium"}`}>{displayValue(name, value)}</p>
       {evidence && (
         <p className="text-xs break-words text-stone-500">
           Page {evidence.page}: “{evidence.quote}”
@@ -19,14 +32,13 @@ function Value({ bill, name, big }: { bill: Bill; name: BillFieldName; big?: boo
   );
 }
 
-export function BillFields({ bill }: { bill: Bill }) {
-  const rest = (Object.keys(FIELD_LABELS) as BillFieldName[]).filter(
-    (name) => !PROMINENT.includes(name),
-  );
+export function BillFields({ bill, type }: { bill: Bill; type: DocumentType }) {
+  const prominent = PROMINENT[type];
+  const rest = TYPE_FIELDS[type].filter((name) => !prominent.includes(name));
   return (
     <section>
       <div className="grid grid-cols-2 gap-3">
-        {PROMINENT.map((name) => (
+        {prominent.map((name) => (
           <div key={name} className="rounded-xl border-2 border-emerald-700 bg-white p-3">
             <h2 className="text-xs font-semibold text-stone-600 uppercase">{FIELD_LABELS[name]}</h2>
             <Value bill={bill} name={name} big />

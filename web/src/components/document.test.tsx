@@ -37,7 +37,7 @@ describe("document view", () => {
   });
 
   it("renders Urdu right-to-left with numbers isolated", () => {
-    const urdu = renderToStaticMarkup(<UrduPanel paragraphs={["رقم PKR 7,950 ہے۔"]} />);
+    const urdu = renderToStaticMarkup(<UrduPanel urdu={["رقم PKR 7,950 ہے۔"]} roman={[]} />);
     expect(urdu).toContain('dir="rtl" lang="ur"');
     expect(urdu).toMatch(/<bdi dir="ltr"[^>]*>PKR 7,950<\/bdi>/);
   });

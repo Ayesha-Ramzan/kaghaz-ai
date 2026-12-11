@@ -32,6 +32,7 @@ const base: ApiDocument = {
   created_at: "2026-12-09T10:00:00Z",
   fields: realFields(),
   findings: [],
+  dropped_findings: 0,
   skipped_pages: 0,
 };
 
@@ -53,10 +54,10 @@ describe("a real document", () => {
     expect(out).not.toContain("Sample data");
   });
 
-  it("shows no findings or Urdu section when there are none", () => {
+  it("shows no findings section when there are none", () => {
     const out = html(base);
     expect(out).not.toContain("Ghalat charge");
-    expect(out).not.toContain('lang="ur"');
+    expect(out).not.toContain("could not be shown");
   });
 
   it("warns about skipped pages", () => {
@@ -95,10 +96,10 @@ describe("client parsing", () => {
     const body = { ...base, fields: { due_date: present("2031-03-05", "q"), units: { value: 12 } } };
     vi.stubGlobal("fetch", async () => Response.json(body));
     const { fields } = await getDocument(9);
-    expect(fields?.due_date.value).toBe("2031-03-05");
-    expect(fields?.units.value).toBeNull();
-    expect(fields?.units.missing_reason).toBe("not returned by the server");
-    expect(fields?.gst.missing_reason).toBe("not returned by the server");
+    expect(fields?.due_date?.value).toBe("2031-03-05");
+    expect(fields?.units?.value).toBeNull();
+    expect(fields?.units?.missing_reason).toBe("not returned by the server");
+    expect(fields?.gst?.missing_reason).toBe("not returned by the server");
   });
 
   it("defaults the new keys for an older API", async () => {

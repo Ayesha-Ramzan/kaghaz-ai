@@ -1,4 +1,5 @@
-import { sampleBill, sampleExplanation, sampleFindings } from "@/lib/sample";
+import { explain } from "@/lib/explain";
+import { sampleBill, sampleFindings } from "@/lib/sample";
 import { BillFields } from "./BillFields";
 import { Findings } from "./Findings";
 import { UrduPanel } from "./UrduPanel";
@@ -22,8 +23,8 @@ export function SampleDocument() {
           />
         </div>
         <div className="min-w-0 space-y-4">
-          <BillFields bill={sampleBill} />
-          <UrduPanel paragraphs={sampleExplanation} />
+          <BillFields bill={sampleBill} type="electricity_bill" />
+          <UrduPanel {...explain(sampleBill, sampleFindings, "electricity_bill")} />
           <Findings findings={sampleFindings} />
         </div>
       </div>
