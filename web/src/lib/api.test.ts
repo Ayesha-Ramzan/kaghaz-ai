@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, uploadDocument } from "./api";
-import { proxyDocument, proxyUpload } from "./proxy";
+import { proxyDocument, proxyDocumentPage, proxyUpload } from "./proxy";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -73,6 +73,23 @@ describe("proxy", () => {
   it("does not let an id reach another API path", async () => {
     const mock = stubFetch(async () => Response.json({}));
     expect((await proxyDocument("../health")).status).toBe(404);
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("forwards History pagination and keeps document responses out of browser caches", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://api:8000/");
+    vi.stubEnv("KAGHAZ_API_TOKEN", "test-token");
+    const mock = stubFetch(async () => Response.json({ items: [], next_cursor: null }));
+    const response = await proxyDocumentPage(new Request("http://localhost/api/documents?before_id=7&unrelated=1"));
+    expect(mock.mock.calls[0][0]).toBe("http://api:8000/documents?before_id=7");
+    expect((mock.mock.calls[0][1]?.headers as Headers).get("authorization")).toBe("Bearer test-token");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("rejects a malformed History cursor before forwarding", async () => {
+    const mock = stubFetch(async () => Response.json({}));
+    const response = await proxyDocumentPage(new Request("http://localhost/api/documents?before_id=x"));
+    expect(response.status).toBe(422);
     expect(mock).not.toHaveBeenCalled();
   });
 

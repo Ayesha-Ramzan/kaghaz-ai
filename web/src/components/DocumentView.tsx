@@ -1,7 +1,7 @@
 import type { ApiDocument } from "@/lib/api";
 import { documentType, type DocumentType } from "@/lib/bill";
 import { explain } from "@/lib/explain";
-import { BillFields } from "./BillFields";
+import { BillFields, DocumentSummary } from "./BillFields";
 import { Findings } from "./Findings";
 import { RentQuestions } from "./RentQuestions";
 import { UrduPanel } from "./UrduPanel";
@@ -40,6 +40,7 @@ export function DocumentView({ document }: { document: ApiDocument | null }) {
   }
   return (
     <div className="space-y-4">
+      <DocumentSummary bill={document.fields} type={type} />
       {document.skipped_pages > 0 && (
         <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-950">
           <strong>Some pages were not read.</strong> {document.skipped_pages} page
@@ -47,8 +48,8 @@ export function DocumentView({ document }: { document: ApiDocument | null }) {
           amounts may be missing. Check the {noun} itself.
         </p>
       )}
-      <BillFields bill={document.fields} type={type} />
       <UrduPanel {...explain(document.fields, document.findings, type)} />
+      <BillFields bill={document.fields} type={type} />
       {document.findings.length > 0 && <Findings findings={document.findings} noun={noun} />}
       {document.dropped_findings > 0 && (
         <p className="rounded-lg bg-stone-100 p-3 text-sm">

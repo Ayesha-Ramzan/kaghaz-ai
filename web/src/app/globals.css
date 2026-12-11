@@ -1,8 +1,36 @@
 @import "tailwindcss";
 
+.site-width {
+  width: min(100% - 2rem, 60rem);
+  margin-inline: auto;
+}
+
+.display-title {
+  font-family: Georgia, serif;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+
+.surface {
+  border: 1px solid #e3e3d9;
+  border-radius: 1.25rem;
+  background: white;
+  box-shadow: 0 2px 5px #1c271408;
+}
+
+:where(a, button, input):focus-visible {
+  outline: 2px solid #03664d;
+  outline-offset: 3px;
+}
+
 /* Nastaliq stacks diagonally: it needs tall lines or the glyphs collide. */
 .urdu {
-  font-family: var(--font-urdu), serif;
+  font-family: "Noto Nastaliq Urdu Variable", serif;
   font-size: 1.125rem;
   line-height: 2.4;
+}
+
+.brand-urdu {
+  font-size: 0.9rem;
+  line-height: 1.5;
 }

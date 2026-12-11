@@ -32,7 +32,7 @@ export function DocumentStatus({ id }: { id: number }) {
 
   return (
     <div>
-      <h1 className="mb-3 font-semibold">Document {id}</h1>
+      <h1 className="display-title mb-4 text-3xl text-emerald-950 sm:text-4xl">Document {id}</h1>
       <div aria-live="polite">
         {error ? <p className="text-red-800">{error}</p> : <DocumentView document={document} />}
       </div>
