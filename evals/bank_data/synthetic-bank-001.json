@@ -1,0 +1,16 @@
+{
+  "id": "synthetic-bank-001",
+  "doc_type": "bank_statement",
+  "synthetic": true,
+  "image": "synthetic-bank-001.png",
+  "fields": {
+    "bank_name": "Example Bank",
+    "start_date": "2027-01-01",
+    "end_date": "2027-02-28",
+    "opening_balance": "1000.00",
+    "closing_balance": "1274.50",
+    "total_debits": "225.50",
+    "total_credits": "500.00",
+    "total_fees": "25.50"
+  }
+}

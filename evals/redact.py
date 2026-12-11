@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 
-from evals.labels import sidecar_path
+from evals.labels import DATA_DIRS, sidecar_path
 
 CATEGORIES = (
     "cnic",
@@ -89,8 +89,12 @@ def redact(source: Path, manifest_path: Path | None, out: Path) -> None:
     root = _repo_root(out)
     # evals/raw/ is gitignored, so it is as private as a path outside the repo.
     committable = root is not None and not out.is_relative_to(root / "evals" / "raw")
-    if committable and out.parent != root / "evals" / "data":
-        raise RedactionError("inside the repo, redacted images go to evals/data/ only")
+    folders = [folder.name for folder in DATA_DIRS.values()]
+    if committable and out.parent not in [root / "evals" / name for name in folders]:
+        raise RedactionError(
+            "inside the repo, redacted images go to a dataset folder: evals/"
+            + ", evals/".join(folders)
+        )
     if manifest_path is None:
         raise RedactionError("a redaction manifest is required")
     try:

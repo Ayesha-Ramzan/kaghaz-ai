@@ -3,89 +3,188 @@
 import hashlib
 import json
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    TypeAdapter,
     ValidationError,
     create_model,
     model_validator,
 )
 
-from kaghaz.schemas.electricity import ElectricityBill
+from kaghaz.schemas.electricity import NOT_PRINTABLE_OK, ElectricityBill
+from kaghaz.schemas.gas import GAS_NOT_PRINTABLE_OK, GasBill
+from kaghaz.schemas.household import (
+    BankStatement,
+    RentAgreement,
+    parse_balance,
+    parse_magnitude,
+)
 from kaghaz.schemas.parsing import parse_date, parse_money, parse_month, parse_quantity
 
 DATA_DIR = Path(__file__).parent / "data"
+DATA_DIRS = {
+    "electricity_bill": DATA_DIR,
+    "gas_bill": Path(__file__).parent / "gas_data",
+    "rent_agreement": Path(__file__).parent / "rent_data",
+    "bank_statement": Path(__file__).parent / "bank_data",
+}
 SCHEMA_PATH = Path(__file__).parent / "label_schema.json"
 
 FIELD_NAMES = tuple(ElectricityBill.model_fields)
 
-_MONEY = ["energy_charges", "fpa", "gst", "electricity_duty", "tv_fee", "meter_rent", "arrears", "amount_within_due_date", "amount_after_due_date"]
-FIELD_TYPES = {
+_COMMON = {
     "company": "text",
-    "reference_number": "id",
     "consumer_number": "id",
     "billing_month": "month",
     "issue_date": "date",
     "due_date": "date",
-    "units": "quantity",
     "previous_reading": "quantity",
     "present_reading": "quantity",
-    **dict.fromkeys(_MONEY, "money"),
 }
+_SPECIFIC = {
+    "reference_number": "id",
+    "units": "quantity",
+    "energy_mmbtu": "quantity",
+    "gross_calorific_value": "quantity",
+    "landlord": "text",
+    "tenant": "text",
+    "rent_payment_day": "quantity",
+    "start_date": "date",
+    "end_date": "date",
+    "increase_clause": "text",
+    "notice_clause": "text",
+    "renewal_clause": "text",
+    "bank_name": "text",
+    # A statement's CR/DR mean the opposite of a bill's CR, so these are not "money".
+    "opening_balance": "balance",
+    "closing_balance": "balance",
+    "total_debits": "magnitude",
+    "total_credits": "magnitude",
+    "total_fees": "magnitude",
+}
+_SCHEMAS = {
+    "electricity_bill": ElectricityBill,
+    "gas_bill": GasBill,
+    "rent_agreement": RentAgreement,
+    "bank_statement": BankStatement,
+}
+# Whatever is not named above is an amount of money.
+TYPES_BY_DOCUMENT = {
+    doc_type: {
+        name: _COMMON.get(name) or _SPECIFIC.get(name) or "money" for name in schema.model_fields
+    }
+    for doc_type, schema in _SCHEMAS.items()
+}
+FIELD_TYPES = TYPES_BY_DOCUMENT["electricity_bill"]
+# Charge lines a document may simply not have, as the extraction schemas define them.
+NOT_PRINTABLE = {"electricity_bill": NOT_PRINTABLE_OK, "gas_bill": GAS_NOT_PRINTABLE_OK}
 PARSERS = {
     "date": parse_date,
     "month": parse_month,
     "money": parse_money,
     "quantity": parse_quantity,
+    "balance": parse_balance,
+    "magnitude": parse_magnitude,
 }
-# Redacted on every real bill, so there is nothing left on the image to label.
-PERSONAL_FIELDS = ("reference_number", "consumer_number")
+# Redacted on every real document, so there is nothing left on the image to label.
+PERSONAL_FIELDS = ("reference_number", "consumer_number", "landlord", "tenant")
 
-# Strings only: a JSON number would become a float, and money is never a float.
-LabelFields = create_model(
-    "LabelFields",
-    __config__=ConfigDict(extra="forbid", hide_input_in_errors=True),
-    **{name: (str | None, ...) for name in FIELD_NAMES},
-)
+
+class _NotPrinted:
+    """The document has no such line, as opposed to one that cannot be read."""
+
+    def __repr__(self) -> str:
+        return "NOT_PRINTED"
+
+
+NOT_PRINTED = _NotPrinted()
+
+
+def _fields_model(name: str, doc_type: str) -> type[BaseModel]:
+    # Strings only: a JSON number would become a float, and money is never a float.
+    return create_model(
+        name,
+        __config__=ConfigDict(extra="forbid", hide_input_in_errors=True),
+        **{field: (str | None, ...) for field in TYPES_BY_DOCUMENT[doc_type]},
+    )
 
 
 class Label(BaseModel):
-    """One document's ground truth. null means "not readable on the image"."""
+    """One document's ground truth.
+
+    A null field is "not readable on the image", unless it is a charge line named
+    in `not_printed`: then the document has no such line.
+    """
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
-    doc_type: Literal["electricity_bill"]
     synthetic: bool
     image: str
-    fields: LabelFields
+    not_printed: list[str] = []
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
         if self.image != f"{self.id}.png":
             raise ValueError("image must be <id>.png")
-        for name in FIELD_NAMES:
+        for name, kind in TYPES_BY_DOCUMENT[self.doc_type].items():
             value = getattr(self.fields, name)
             if value is None:
                 continue
             if not value.strip():
                 raise ValueError(f"{name}: use null, not an empty string")
-            parser = PARSERS.get(FIELD_TYPES[name])
+            parser = PARSERS.get(kind)
             if parser:
                 try:
                     parser(value)
                 except ValueError:
-                    raise ValueError(f"{name}: not a valid {FIELD_TYPES[name]}") from None
+                    raise ValueError(f"{name}: not a valid {kind}") from None
             if not self.synthetic and name in PERSONAL_FIELDS:
-                raise ValueError(f"{name}: must be null on a real bill (it is redacted)")
+                raise ValueError(f"{name}: must be null on a real document (it is redacted)")
+        # The offending name is not echoed: it is whatever was typed into the file.
+        if not set(self.not_printed) <= NOT_PRINTABLE.get(self.doc_type, frozenset()):
+            raise ValueError("not_printed: only optional charge lines of this type")
+        if any(getattr(self.fields, name) is not None for name in self.not_printed):
+            raise ValueError("not_printed: a listed field must be null")
         return self
+
+    def expected(self, name: str) -> object:
+        return NOT_PRINTED if name in self.not_printed else getattr(self.fields, name)
+
+
+class ElectricityLabel(Label):
+    doc_type: Literal["electricity_bill"]
+    fields: _fields_model("ElectricityFields", "electricity_bill")
+
+
+class GasLabel(Label):
+    doc_type: Literal["gas_bill"]
+    fields: _fields_model("GasFields", "gas_bill")
+
+
+class RentLabel(Label):
+    doc_type: Literal["rent_agreement"]
+    fields: _fields_model("RentFields", "rent_agreement")
+
+
+class BankLabel(Label):
+    doc_type: Literal["bank_statement"]
+    fields: _fields_model("BankFields", "bank_statement")
+
+
+_LABEL = TypeAdapter(
+    Annotated[
+        ElectricityLabel | GasLabel | RentLabel | BankLabel, Field(discriminator="doc_type")
+    ]
+)
 
 
 def label_json_schema() -> str:
-    return json.dumps(Label.model_json_schema(), indent=2) + "\n"
+    return json.dumps(_LABEL.json_schema(), indent=2) + "\n"
 
 
 def sidecar_path(image: Path) -> Path:
@@ -98,11 +197,14 @@ def load_labels(data_dir: Path = DATA_DIR) -> list[Label]:
         if path.name.endswith(".redaction.json"):
             continue
         try:
-            label = Label.model_validate_json(path.read_text(encoding="utf-8"))
+            label = _LABEL.validate_json(path.read_text(encoding="utf-8"))
         except ValidationError as error:
             # Only locations and messages: a bad label may hold personal data.
             problems = "; ".join(
-                f"{'.'.join(map(str, e['loc']))}: {e['msg']}"
+                # An unknown-tag message quotes the input, so it is replaced.
+                "doc_type: missing or unknown"
+                if e["type"].startswith("union_tag")
+                else f"{'.'.join(map(str, e['loc'][1:]))}: {e['msg']}"
                 for e in error.errors(include_input=False)
                 if e["type"] != "extra_forbidden"
             )

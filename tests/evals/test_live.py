@@ -18,8 +18,10 @@ def bill_from(label, **overrides) -> ElectricityBill:
     data = {}
     for name in FIELD_NAMES:
         value = overrides.get(name, getattr(label.fields, name))
-        if value is None:
-            data[name] = {"missing_reason": "not on the bill"}
+        if name in label.not_printed and name not in overrides:
+            data[name] = {"not_printed": True}
+        elif value is None:
+            data[name] = {"missing_reason": "unreadable"}
         else:
             data[name] = {
                 "value": value,

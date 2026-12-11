@@ -6,15 +6,24 @@
 .venv/bin/python -m evals.run --live --refresh    # ignore cached results
 ```
 
+Each run covers one document type, `--document-type` (default `electricity_bill`):
+
+| type | folder |
+|---|---|
+| `electricity_bill` | `data/` |
+| `gas_bill` | `gas_data/` |
+| `rent_agreement` | `rent_data/` |
+| `bank_statement` | `bank_data/` |
+
 **No accuracy number is published unless a report from this runner produced it** (with its
 dataset size, model and commit). The stub is not a measurement, and scores on the synthetic
-bills in `data/` (`python -m evals.make_synthetic`) are not accuracy results: they say nothing
+documents in these folders (`python -m evals.make_synthetic`) are not accuracy results: they say nothing
 about how well real bills are read.
 
 ## Live runs
 
 - Each bill goes through `extract_document`. OCR text is empty unless `<id>.ocr.txt` exists in
-  `evals/raw/` (never in `data/`: the dataset check refuses stray files).
+  `evals/raw/` (never in a dataset folder: the dataset check refuses stray files).
 - Results are cached in `evals/.cache/` (gitignored: it holds quotes from the bills), keyed by
   the image hash, the model, the extraction prompt and the OCR text. A rerun with an unchanged
   setup makes no LLM call; CI never runs `--live` and needs no key.
@@ -23,14 +32,20 @@ about how well real bills are read.
   code 2 unless every bill is already cached.
 - Dataset check first: `--live` refuses to send any image that is not synthetic or redacted.
 - A bill whose extraction fails (LLM or render error) scores zero on every field and is listed
-  by id and error class; failures are not cached.
+  by id and error class; one where no field could be read is listed as `nothing read`.
+  Failures are not cached.
 - The report adds the checks: per check code, how many documents were `ok`, `flagged` or
   `unsure`. A `flagged` finding on a bill whose **labelled** charges add up is listed as a
-  false alarm (id and code only). That test uses the label only, so a `units_match` flag on a
+  false alarm (id and code only), for electricity and gas bills; it is not measured for rent
+  agreements or bank statements. That test uses the label only, so a `units_match` flag on a
   bill with a genuinely inconsistent reading would also show up there: look at the bill.
 - The report holds ids, field names, codes and counts, never values, quotes or text.
 
 ## Adding a real bill
+
+The steps are the same for every type; use that type's folder instead of `evals/data/`. On a
+rent agreement, check the clauses for names, CNICs and addresses; on a bank statement, check
+every transaction line.
 
 Only with the owner of the bill's consent.
 
@@ -83,16 +98,26 @@ Schema: `label_schema.json` (regenerate with `python -m evals.labels`).
 }
 ```
 
-- `fields` has every `ElectricityBill` field. `null` means it is not readable on the image.
+- `doc_type` is one of the four types above, and `fields` has every field of that type's schema.
+- `null` means not readable on the image. A charge line the document does not have is `null`
+  **and** listed in `"not_printed": ["meter_rent"]`. Allowed there: `fpa`, `gst`,
+  `electricity_duty`, `tv_fee`, `meter_rent`, `arrears` (electricity) and `fixed_charges`,
+  `gst`, `meter_rent`, `arrears`, `late_payment_surcharge` (gas).
+- Bank balances: `-` or `DR` is overdrawn. Totals have no sign.
 - Values are strings, never JSON numbers. Preferred: `YYYY-MM-DD`, `YYYY-MM` for the billing
   month, plain decimals for money with `-` for a credit.
-- On a real bill `reference_number` and `consumer_number` are always `null`: they are redacted.
+- On a real document `reference_number`, `consumer_number`, `landlord` and `tenant` are always
+  `null`: they are redacted.
 
 ## Metrics
 
 - **Per field:** exact match after normalizing by type (date, month, money, quantity, id, text).
   A correct "not on the bill" counts as correct; the `printed` column shows how many documents
   had a value.
-- **Strict documents:** all key fields right (`KEY_FIELDS` in `score.py`), and all fields right.
+- **Not printed vs unreadable:** for a listed line, only "not printed" is correct. Claiming "not
+  printed" for any other field is an error of its own (`marked_not_printed`), because the checks
+  count such a charge as zero.
+- **Strict documents:** all key fields right (`KEY_FIELDS_BY_TYPE` in `score.py`), and all fields
+  right. Bank debit rows are not labelled or scored.
 - A document with no prediction at all scores zero on every field.
 - Findings precision is not measured yet: there are no checks to score.
