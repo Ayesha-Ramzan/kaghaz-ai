@@ -22,5 +22,9 @@
     "arrears": null,
     "amount_within_due_date": "24404.17",
     "amount_after_due_date": "26844.59"
-  }
+  },
+  "not_printed": [
+    "meter_rent",
+    "arrears"
+  ]
 }

@@ -32,7 +32,9 @@ def test_compare(name, expected, predicted, outcome):
 
 def test_strict_scores_and_error_list():
     labels = load_labels()[:2]
-    predictions = {label.id: label.fields.model_dump() for label in labels}
+    predictions = {
+        label.id: {name: label.expected(name) for name in FIELD_NAMES} for label in labels
+    }
     predictions[labels[0].id]["issue_date"] = None  # not a key field
     report = score(labels, predictions)
     assert (report.strict_key, report.strict_all) == (2, 1)

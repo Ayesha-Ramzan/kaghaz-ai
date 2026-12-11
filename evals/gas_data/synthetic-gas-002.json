@@ -1,0 +1,29 @@
+{
+  "id": "synthetic-gas-002",
+  "doc_type": "gas_bill",
+  "synthetic": true,
+  "image": "synthetic-gas-002.png",
+  "fields": {
+    "company": "SSGC",
+    "consumer_number": "TEST-GAS-000002",
+    "billing_month": "2026-11",
+    "issue_date": "2026-11-10",
+    "due_date": "2026-11-25",
+    "previous_reading": "2000",
+    "present_reading": "2030",
+    "energy_mmbtu": "1.08",
+    "gross_calorific_value": "1014",
+    "gas_charges": "360.40",
+    "fixed_charges": "600.00",
+    "gst": "167.50",
+    "meter_rent": null,
+    "arrears": null,
+    "late_payment_surcharge": "112.79",
+    "amount_within_due_date": "1127.90",
+    "amount_after_due_date": "1240.69"
+  },
+  "not_printed": [
+    "meter_rent",
+    "arrears"
+  ]
+}
