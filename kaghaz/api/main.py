@@ -16,6 +16,7 @@ from fastapi import (
     FastAPI,
     Form,
     HTTPException,
+    Query,
     Request,
     UploadFile,
 )
@@ -26,6 +27,7 @@ from sqlalchemy import select
 
 from kaghaz.api.gas_history import previous_month_finding
 from kaghaz.api.paperless_sync import sync_custom_fields
+from kaghaz.api.summary import Summary, summarize
 from kaghaz.checks import run_checks
 from kaghaz.config import Settings, get_settings
 from kaghaz.db import Document, DocumentStatus, Reminder, make_sessionmaker
@@ -231,6 +233,52 @@ async def create_document(
         session.add(document)
     background.add_task(finish_ingest, request.app, document.id)
     return document
+
+
+class DocumentRow(BaseModel):
+    id: int
+    type: str
+    status: DocumentStatus
+    error: str | None
+    created_at: datetime
+    summary: Summary | None
+
+    @field_validator("created_at")
+    @classmethod
+    def as_utc(cls, value: datetime) -> datetime:
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+class DocumentPage(BaseModel):
+    items: list[DocumentRow]
+    # Pass as `before_id` for the next page; null when there is nothing older.
+    next_cursor: int | None
+
+
+@router.get("/documents", response_model=DocumentPage)
+def list_documents(
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    # The upper bound is SQLite's: a larger number would be a 500, not a 422.
+    before_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+):
+    query = select(Document).order_by(Document.id.desc()).limit(limit + 1)
+    if before_id is not None:
+        query = query.where(Document.id < before_id)
+    with request.app.state.sessions() as session:
+        rows = session.scalars(query).all()
+    items = [
+        DocumentRow(
+            id=d.id,
+            type=d.type,
+            status=d.status,
+            error=d.error,
+            created_at=d.created_at,
+            summary=summarize(d),
+        )
+        for d in rows[:limit]
+    ]
+    return DocumentPage(items=items, next_cursor=items[-1].id if len(rows) > limit else None)
 
 
 @router.get("/documents/{document_id}", response_model=DocumentOut)
