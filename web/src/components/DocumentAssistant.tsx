@@ -33,7 +33,7 @@ export function DocumentAssistant() {
         aria-haspopup="dialog"
         className={styles.launcher}
       >
-        <span className={styles.launcherMark}><Icon name="chat" className="size-[1.15rem]" /></span>
+        <span className={styles.launcherMark}><Icon name="bot" className="size-5" /></span>
         {copy.title}
       </button>
       <dialog
