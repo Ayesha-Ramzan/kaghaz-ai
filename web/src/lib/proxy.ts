@@ -82,7 +82,11 @@ export function proxyDocumentPage(request: Request): Promise<Response> {
 // 500 characters of Urdu with JSON escaping fits well inside this.
 const MAX_QUESTION_BYTES = 8 * 1024;
 
-export async function proxyQuestion(request: Request, id: string): Promise<Response> {
+export async function proxyQuestion(
+  request: Request,
+  id: string,
+  endpoint: "questions" | "assistant" = "questions",
+): Promise<Response> {
   if (isCrossSite(request)) return reply(403, "Cross-site request refused");
   if (!/^\d{1,15}$/.test(id)) return reply(404, "Document not found");
   const length = request.headers.get("content-length") ?? "";
@@ -92,7 +96,7 @@ export async function proxyQuestion(request: Request, id: string): Promise<Respo
   if (!type.startsWith("application/json")) return reply(415, "Expected JSON");
   // Longer than for other calls: the API asks the language model before it answers.
   return forward(
-    `/documents/${id}/questions`,
+    `/documents/${id}/${endpoint}`,
     { method: "POST", headers: { "content-type": type }, body: await request.arrayBuffer() },
     120_000,
   );

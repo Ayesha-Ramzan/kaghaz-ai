@@ -132,3 +132,22 @@ def test_the_doubled_retry_sends_gemini_rest_requests():
     client = llm.GeminiClient("test", transport=httpx.MockTransport(handler))
     assert call(client, model=llm.DEFAULT_MODEL).number == 3
     assert sent == [16000, 32000]
+
+
+def test_retry_a_temporary_gemini_failure(monkeypatch):
+    delays = []
+    monkeypatch.setattr(llm.time, "sleep", delays.append)
+    responses = iter([
+        httpx.Response(503),
+        httpx.Response(502),
+        httpx.Response(200, json={"candidates": [{
+            "finishReason": "STOP",
+            "content": {"parts": [{"text": '{"number": 5}'}]},
+        }]}),
+    ])
+    client = llm.GeminiClient("test", transport=httpx.MockTransport(lambda _: next(responses)))
+    try:
+        assert call(client, model=llm.DEFAULT_MODEL).number == 5
+    finally:
+        client.close()
+    assert delays == [1, 2]

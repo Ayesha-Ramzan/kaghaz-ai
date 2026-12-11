@@ -52,7 +52,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
   return (
     <li>
       <Link href={`/documents/${entry.id}`} prefetch={false}
-        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-xl px-3 py-4 hover:bg-stone-50 focus-visible:outline-offset-[-2px] sm:gap-x-4 sm:px-5">
+        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-xl px-3 py-4 transition-colors hover:bg-emerald-50/75 focus-visible:outline-offset-[-2px] sm:gap-x-4 sm:px-5">
         <span className="row-start-1 grid size-10 place-items-center rounded-xl bg-emerald-50 text-emerald-800 sm:row-span-2 sm:size-11">
           <DocumentIcon type={type} />
         </span>
@@ -78,7 +78,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
           )}
         </span>
         {summary?.amount != null && (
-          <span className="col-start-3 row-span-2 row-start-1 max-w-[7.5rem] text-right sm:row-span-1 sm:max-w-48">
+          <span className="col-start-3 row-span-2 row-start-1 max-w-[7.5rem] text-end sm:row-span-1 sm:max-w-48">
             <bdi dir="ltr" className="block break-words text-sm font-bold tabular-nums text-emerald-950 sm:text-base">
               {formatMoney(summary.amount)}
             </bdi>
@@ -142,6 +142,7 @@ export function HistoryList() {
     const request = new AbortController();
     setLoading(true);
     setLatestError(null);
+    setLatest([]);
     setSections(emptySections());
 
     const load = <T,>(promise: Promise<T>, onOk: (value: T) => void, onError: (error: unknown) => void) =>
@@ -176,22 +177,26 @@ export function HistoryList() {
 
   async function loadMore(type: DocumentType) {
     const current = sections[type];
-    if (current.cursor === null) return;
+    if (current.cursor === null || current.loadingMore) return;
     setSections((state) => ({
       ...state,
       [type]: { ...state[type], loadingMore: true, error: null },
     }));
     try {
       const next = await getDocumentPage({ before: current.cursor, type, limit: 5 });
-      setSections((state) => ({
-        ...state,
-        [type]: {
-          items: [...state[type].items, ...next.items],
-          cursor: next.next_cursor,
-          error: null,
-          loadingMore: false,
-        },
-      }));
+      setSections((state) => {
+        const prior = state[type].items;
+        const existing = new Set(prior.map(({ id }) => id));
+        return {
+          ...state,
+          [type]: {
+            items: [...prior, ...next.items.filter(({ id }) => !existing.has(id))],
+            cursor: next.next_cursor,
+            error: null,
+            loadingMore: false,
+          },
+        };
+      });
     } catch (error) {
       setSections((state) => ({
         ...state,
@@ -252,7 +257,7 @@ export function HistoryList() {
       {visible.map((type) => {
         const section = sections[type];
         return (
-          <section key={type} aria-labelledby={`${type}-heading`} className="border-t border-stone-200 pt-6">
+          <section key={type} aria-labelledby={`${type}-heading`} className="border-t border-emerald-950/10 pt-6">
             <div className="mb-3 flex items-baseline justify-between gap-3">
               <h2 id={`${type}-heading`} className="flex items-center gap-2 text-xl font-bold text-emerald-950">
                 <span className="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-800">
@@ -260,7 +265,7 @@ export function HistoryList() {
                 </span>
                 {sectionLabel(locale, type)}
               </h2>
-              <span className="shrink-0 text-xs font-medium text-stone-600">{documentCount(section, translate)}</span>
+              <span className="shrink-0 rounded-full bg-emerald-100/65 px-2.5 py-1 text-xs font-medium text-emerald-950">{documentCount(section, translate)}</span>
             </div>
             {section.error ? (
               <div className="surface p-6">

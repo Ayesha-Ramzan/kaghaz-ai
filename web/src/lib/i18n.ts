@@ -69,6 +69,8 @@ const en = {
   "upload.photo": "Take a photo",
   "upload.hint": "PDF, JPG or PNG, up to 10 MB",
   "upload.busy": "Uploading…",
+  "upload.process": "Process document",
+  "upload.processing": "Processing…",
   "upload.notUploaded": "Your file was not uploaded.",
   "upload.fileTooLarge": "The file is too large (maximum 10 MB).",
 
@@ -267,6 +269,8 @@ const ur: Record<MessageKey, string> = {
   "upload.photo": "تصویر لیں",
   "upload.hint": "PDF، JPG یا PNG، زیادہ سے زیادہ 10 MB",
   "upload.busy": "اپلوڈ ہو رہا ہے…",
+  "upload.process": "دستاویز پڑھیں",
+  "upload.processing": "دستاویز پڑھی جا رہی ہے…",
   "upload.notUploaded": "آپ کی فائل اپلوڈ نہیں ہوئی۔",
   "upload.fileTooLarge": "فائل بہت بڑی ہے (زیادہ سے زیادہ 10 MB)۔",
 
@@ -461,6 +465,8 @@ const urLatn: Record<MessageKey, string> = {
   "upload.photo": "Tasveer lein",
   "upload.hint": "PDF, JPG ya PNG, zyada se zyada 10 MB",
   "upload.busy": "Upload ho raha hai…",
+  "upload.process": "Dastavez parhein",
+  "upload.processing": "Dastavez parhi ja rahi hai…",
   "upload.notUploaded": "Aap ki file upload nahi hui.",
   "upload.fileTooLarge": "File bohat bari hai (zyada se zyada 10 MB).",
 

@@ -1,19 +1,24 @@
-import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { SiteHeader } from "./SiteHeader";
 
 const path = vi.hoisted(() => ({ value: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => path.value }));
 
-it.each([["/", "Upload", "/history"], ["/history", "History", "/"]])(
-  "highlights the active link at %s",
-  (href, label, other) => {
-    path.value = href;
-    const html = renderToStaticMarkup(<SiteHeader />);
-    expect(html).toContain('aria-label="Main navigation"');
-    expect(html).toContain("کاغذ");
-    expect(html).toMatch(new RegExp(`<a aria-current="page"[^>]*href="${href}"[^>]*>.*${label}</a>`));
-    expect(html).toContain(`href="${other}"`);
-    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
-  },
-);
+afterEach(cleanup);
+
+it.each([
+  ["/", "/", "Upload"],
+  ["/history", "/history", "History"],
+  ["/documents/3", "/history", "History"],
+])("highlights the active link at %s", (route, href, label) => {
+  path.value = route;
+  render(<SiteHeader />);
+  expect(screen.getByText("کاغذ")).toBeTruthy();
+  const nav = screen.getByRole("navigation", { name: "Main navigation" });
+  const current = within(nav).getByRole("link", { name: label, current: "page" });
+  expect(current.getAttribute("href")).toBe(href);
+  expect(within(nav).getAllByRole("link")).toHaveLength(2);
+  expect(within(nav).getAllByRole("link", { current: "page" })).toHaveLength(1);
+});

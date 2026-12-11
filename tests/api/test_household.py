@@ -140,11 +140,13 @@ def test_bank_statement_checks_get_the_debit_lines(client, extraction):
 class FakeAnswer:
     def __init__(self):
         self.calls = []
+        self.options = []
         self.raises = None
         self.result = RentAnswer(found=True, answer="SECRETANSWER", quotes=["thirty days notice"])
 
-    def __call__(self, ocr_text, question, *, client, model):
+    def __call__(self, ocr_text, question, *, client, model, **options):
         self.calls.append((ocr_text, question, model))
+        self.options.append(options)
         if self.raises:
             raise self.raises
         return self.result
@@ -170,6 +172,24 @@ def test_question_is_answered_from_the_ocr_text(settings, client, answer):
         "quotes": ["thirty days notice"],
     }
     assert answer.calls == [(OCR, QUESTION, settings.kaghaz_model)]
+
+
+@pytest.mark.parametrize("document_type", ["electricity_bill", "gas_bill", "rent_agreement", "bank_statement"])
+def test_assistant_uses_selected_document_type_and_locale(settings, client, answer, document_type):
+    document_id = add(settings, document_type=document_type)
+    response = client.post(
+        f"/documents/{document_id}/assistant", json={"question": QUESTION, "locale": "en"}
+    )
+    assert response.status_code == 200
+    assert response.json()["quotes"] == ["thirty days notice"]
+    assert answer.options == [{"document_type": document_type, "locale": "en"}]
+
+
+def test_assistant_rejects_a_document_in_processing(settings, client, answer):
+    document_id = add(settings, status="processing")
+    response = client.post(f"/documents/{document_id}/assistant", json={"question": QUESTION})
+    assert response.status_code == 409
+    assert not answer.calls
 
 
 def test_not_found_is_passed_through(settings, client, answer):

@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
 :root {
-  --page-bg: #f7f7f1;
-  --surface-border: #e3e3d9;
+  --page-bg: #f5f7f2;
+  --surface-border: #dce5df;
   --surface-radius: 1.25rem;
-  --surface-shadow: 0 2px 5px #1c271408;
+  --surface-shadow: 0 1px 2px #14362a09, 0 10px 30px #19372a07;
 }
 
 .site-width {
-  width: min(100% - 2rem, 60rem);
+  width: min(100% - 2rem, 64rem);
   margin-inline: auto;
 }
 
@@ -25,7 +25,44 @@
   box-shadow: var(--surface-shadow);
 }
 
-:where(a, button, input):focus-visible {
+.page-banner {
+  border: 1px solid #d9e7df;
+  border-radius: var(--surface-radius);
+  background: radial-gradient(ellipse at 100% 0%, #d6efe0 0%, transparent 68%), #fcfdfb;
+  box-shadow: var(--surface-shadow);
+}
+
+.icon-tile {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: .72rem;
+  background: #e7f3ea;
+  color: #145c46;
+}
+
+.control-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-block-size: 2.4rem;
+  padding: .4rem .75rem;
+  border: 1px solid #d5e3d9;
+  border-radius: .7rem;
+  background: #fff;
+  color: #12533f;
+  font-size: .83rem;
+  font-weight: 650;
+  transition: background-color .15s, border-color .15s;
+}
+
+.control-link:hover {
+  border-color: #9fc7b4;
+  background: #f1f9f3;
+}
+
+:where(a, button, input, select, textarea):focus-visible {
   outline: 2px solid #03664d;
   outline-offset: 3px;
 }
