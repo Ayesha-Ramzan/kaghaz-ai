@@ -4,8 +4,7 @@ import asyncio
 import logging
 from datetime import datetime
 
-import anthropic
-import httpx2
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -244,20 +243,20 @@ async def test_gas_bills_get_reminders(settings):
 def test_llm_key_and_model_come_from_settings(settings, paperless, extraction, caplog):
     caplog.set_level(logging.DEBUG)
     settings = settings.model_copy(
-        update={"anthropic_api_key": SecretStr("sk-SECRETKEY"), "kaghaz_model": "model-x"}
+        update={"gemini_api_key": SecretStr("sk-SECRETKEY"), "kaghaz_model": "model-x"}
     )
     extraction.raises = RuntimeError("boom")
     with TestClient(create_app(settings), headers=HEADERS) as client:
         document = stored(client, post(client, PDF))
     assert extraction.options[0]["model"] == "model-x"
-    assert extraction.options[0]["client"].api_key == "sk-SECRETKEY"
+    assert extraction.options[0]["client"] is not None
     assert "SECRETKEY" not in caplog.text
     assert "SECRETKEY" not in str(document)
     assert "SECRETKEY" not in repr(settings)
 
 
 def test_a_rejected_key_never_shows_up(settings, paperless, monkeypatch, caplog):
-    """The real extractor and SDK against a 401, so SDK errors and logs are covered."""
+    """The real extractor and Gemini client against a 401, so provider errors and logs are covered."""
     from kaghaz.api import main
     from kaghaz.extract import extract_document
 
@@ -265,27 +264,23 @@ def test_a_rejected_key_never_shows_up(settings, paperless, monkeypatch, caplog)
     caplog.set_level(logging.DEBUG)
     paperless["download"].respond(content=_png(), headers={"content-type": "image/png"})
     paperless["document"].respond(json={"id": 42, "content": "", "mime_type": "image/png"})
-    # The SDK sends through httpx2, which respx does not intercept: without this
-    # transport the test would reach the real API.
     calls = []
 
     def refuse(request):
         calls.append(request)
-        return httpx2.Response(401, json={"error": {"message": "bad key sk-SECRETKEY"}})
+        return httpx.Response(401, json={"error": {"message": "bad key sk-SECRETKEY"}})
 
-    real_client = anthropic.Anthropic
+    real_client = main.GeminiClient
 
     def offline_client(**kwargs):
-        http = httpx2.Client(transport=httpx2.MockTransport(refuse))
-        return real_client(http_client=http, **kwargs)
+        return real_client(transport=httpx.MockTransport(refuse), **kwargs)
 
-    monkeypatch.setattr(main.anthropic, "Anthropic", offline_client)
-    settings = settings.model_copy(update={"anthropic_api_key": SecretStr("sk-SECRETKEY")})
+    monkeypatch.setattr(main, "GeminiClient", offline_client)
+    settings = settings.model_copy(update={"gemini_api_key": SecretStr("sk-SECRETKEY")})
     with TestClient(create_app(settings), headers=HEADERS) as client:
         document = stored(client, post(client, PDF))
     assert calls  # otherwise this test proves nothing
-    # The key from settings is the credential used, whichever header the SDK picks.
-    assert any("sk-SECRETKEY" in value for value in calls[0].headers.values())
+    assert calls[0].headers["x-goog-api-key"] == "sk-SECRETKEY"
     assert document["error"] == "extract_failed"
     assert "SECRETKEY" not in caplog.text
 
@@ -300,7 +295,7 @@ def _png() -> bytes:
     return buffer.getvalue()
 
 
-def test_without_a_key_the_sdk_looks_for_its_own(client, extraction):
+def test_without_a_key_no_gemini_client_is_created(client, extraction):
     stored(client, post(client, PDF))
     assert extraction.options[0]["client"] is None
 

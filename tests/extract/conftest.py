@@ -1,7 +1,6 @@
 """Fake LLM client and a synthetic bill. No real document data, no network."""
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -32,14 +31,13 @@ PRINTED = {
 
 
 class FakeClient:
-    """Stands in for anthropic.Anthropic: replays the queued responses."""
+    """Stands in for GeminiClient: replays the queued responses."""
 
     def __init__(self, *responses):
         self.responses = list(responses)
         self.calls = []
-        self.messages = self
 
-    def create(self, **kwargs):
+    def generate(self, **kwargs):
         self.calls.append(kwargs)
         response = self.responses.pop(0)
         if isinstance(response, Exception):
@@ -48,9 +46,11 @@ class FakeClient:
 
 
 def reply(text, stop_reason="end_turn"):
-    return SimpleNamespace(
-        stop_reason=stop_reason, content=[SimpleNamespace(type="text", text=text)]
-    )
+    from kaghaz.llm import LLMRefusalError
+
+    if stop_reason == "refusal":
+        return LLMRefusalError("refused")
+    return text, "MAX_TOKENS" if stop_reason == "max_tokens" else "STOP"
 
 
 @pytest.fixture

@@ -6,9 +6,12 @@ from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+DEFAULT_MODEL = "gemini-3.8-flash"
+
+
 class Settings(BaseSettings):
     # extra="ignore": `.env` is shared with other modules and carries their keys too.
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     paperless_url: str = "http://localhost:8010"
     paperless_token: SecretStr = SecretStr("")
@@ -17,8 +20,8 @@ class Settings(BaseSettings):
     paperless_due_date_field_id: int | None = Field(None, gt=0)
     paperless_amount_field_id: int | None = Field(None, gt=0)
     paperless_type_field_id: int | None = Field(None, gt=0)
-    anthropic_api_key: SecretStr = SecretStr("")
-    kaghaz_model: str = "claude-sonnet-5-5"
+    gemini_api_key: SecretStr = SecretStr("")
+    kaghaz_model: str = DEFAULT_MODEL
     # The URL itself is the secret (it ends in the webhook token). Empty means
     # reminders are planned but nothing is sent.
     discord_webhook_url: SecretStr = SecretStr("")

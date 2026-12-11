@@ -7,10 +7,9 @@ import re
 import unicodedata
 from decimal import Decimal
 
-import anthropic
 from pydantic import BaseModel, ConfigDict
 
-from kaghaz.llm import extract_structured
+from kaghaz.llm import GeminiClient, extract_structured
 
 NOT_FOUND = "not found in the agreement"
 MAX_QUESTION_CHARS = 500
@@ -58,7 +57,7 @@ def answer_question(
     ocr_text: str,
     question: str,
     *,
-    client: anthropic.Anthropic | None = None,
+    client: GeminiClient | None = None,
     model: str | None = None,
 ) -> RentAnswer:
     """Raises ValueError for an over-long question and kaghaz.llm.LLMError."""

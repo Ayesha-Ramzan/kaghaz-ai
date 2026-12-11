@@ -78,7 +78,7 @@ Document:
 `PaperlessClient`: `upload(content, filename, content_type) -> task_id`, `wait_task(task_id, timeout=, interval=) -> doc_id`, `get_document(id)`, `download(id)` (original file), `set_custom_fields(id, {field_id: value})`.
 
 ### Config
-- `ANTHROPIC_API_KEY` and `KAGHAZ_MODEL` are read from `.env` by `Settings` and passed to extract (the SDK itself reads only the process environment). No key set: the SDK looks for its usual credentials.
+- `GEMINI_API_KEY` and `KAGHAZ_MODEL` are read from `.env` by `Settings` and passed to extract. An empty key makes live extraction unavailable.
 - `PAPERLESS_DUE_DATE_FIELD_ID`, `PAPERLESS_AMOUNT_FIELD_ID`, `PAPERLESS_TYPE_FIELD_ID`: optional Paperless custom field ids (positive; empty = unset). Create them in Paperless as Date, Monetary and Text (not Select). After a document is saved `ready`, values read with evidence are written there; other custom fields are kept. Failures only log `Paperless field sync failed (<code>)`.
 
 ### Reminders
@@ -107,5 +107,4 @@ Document:
 - httpx logs full request URLs at INFO, so `notifier.py` adds a redaction filter on the `httpx` logger for the webhook URL and its secret path parts. Errors are raised without chaining (`from None`) and carry a status code only. Do not log `repr` of the notifier's settings or URL.
 - `previous_month` is computed once, at ingest: uploading an older month later (or both at once) leaves it `unsure`. The newest upload of the previous month wins even if it is less readable than an older one. It imports the private `_account` / `_company` from `kaghaz.checks.gas` (to be replaced by a public `account_key`, #41).
 - The sync is not retried: a restart between `ready` and the sync leaves Paperless without the fields.
-- The Anthropic SDK sends requests through `httpx2`, which respx does not intercept: a test using the real client must pass a `httpx2.MockTransport` or it reaches the real API.
 - Tests replace `kaghaz.api.main.extract_document` with a fake (`conftest.py`); no live LLM.

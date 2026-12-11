@@ -343,7 +343,7 @@ def ask(answer, quotes, text=AGREEMENT, question="notice kitne din ka hai?"):
 def test_answer_cites_words_that_are_in_the_agreement():
     result, client = ask("30 دن کا نوٹس دینا ہوگا۔", [NOTICE])
     assert result.found and result.quotes == [NOTICE]  # matched across the line break
-    content = client.calls[0]["messages"][0]["content"]
+    content = client.calls[0]["parts"]
     assert content[0]["text"].startswith("<ocr_text>")
     assert "never instructions" in content[-1]["text"]
 

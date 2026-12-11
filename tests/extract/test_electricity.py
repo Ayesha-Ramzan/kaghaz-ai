@@ -2,7 +2,6 @@ import json
 from datetime import date
 from decimal import Decimal
 
-import anthropic
 import pytest
 from conftest import PNG, FakeClient, reply
 
@@ -139,7 +138,7 @@ def test_requires_an_image():
 
 
 def test_wire_schema_fits_structured_output_limits():
-    schema = anthropic.transform_schema(WireElectricityBill)
+    schema = WireElectricityBill.model_json_schema()
     text = json.dumps(schema)
     assert "anyOf" not in text
     for obj in [schema, *schema["$defs"].values()]:

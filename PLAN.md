@@ -32,7 +32,7 @@ Status: planning (2026-12-09). Owner: Ayesha Ramzan.
 
 - A document is uploaded through our API, which stores it in Paperless (`post_document`), waits for OCR, then runs extract.
 - Results live in our DB, keyed by the Paperless document id. Key fields are mirrored to Paperless custom fields (due date, amount, type), so Paperless search works too.
-- Stack: Python 3.12, FastAPI, Pydantic v2, SQLAlchemy plus Alembic, APScheduler, httpx, the Anthropic SDK (model configurable, default `claude-sonnet-5-5`), Next.js plus Tailwind, Docker Compose.
+- Stack: Python 3.12, FastAPI, Pydantic v2, SQLAlchemy plus Alembic, APScheduler, httpx, the Gemini Developer API (model configurable, default `gemini-3.8-flash`), Next.js plus Tailwind, Docker Compose.
 
 ## 3. Team (workflow from agentflow)
 

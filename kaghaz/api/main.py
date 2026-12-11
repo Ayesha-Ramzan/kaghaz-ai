@@ -8,7 +8,6 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-import anthropic
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -33,7 +32,7 @@ from kaghaz.config import Settings, get_settings
 from kaghaz.db import Document, DocumentStatus, Reminder, make_sessionmaker
 from kaghaz.extract import DocumentType, RenderError, extract_document
 from kaghaz.extract.questions import MAX_QUESTION_CHARS, RentAnswer, answer_question
-from kaghaz.llm import LLMError
+from kaghaz.llm import GeminiClient, LLMError
 from kaghaz.paperless import (
     PaperlessClient,
     PaperlessError,
@@ -361,10 +360,8 @@ def list_reminders(request: Request):
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
     app.state.sessions = make_sessionmaker(settings.database_url)
-    # The SDK reads only the process environment, so a key written in `.env` has
-    # to be handed over. Without one the SDK looks for its usual credentials.
-    key = settings.anthropic_api_key.get_secret_value()
-    app.state.llm = anthropic.Anthropic(api_key=key) if key else None
+    key = settings.gemini_api_key.get_secret_value()
+    app.state.llm = GeminiClient(api_key=key) if key else None
     app.state.paperless = PaperlessClient(
         settings.paperless_url, settings.paperless_token.get_secret_value()
     )

@@ -3,12 +3,11 @@
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-import anthropic
-
 from kaghaz.extract.electricity import extract_electricity
 from kaghaz.extract.gas import extract_gas
 from kaghaz.extract.household import extract_bank, extract_rent
 from kaghaz.extract.render import normalize_image, render_pdf
+from kaghaz.llm import GeminiClient
 from kaghaz.schemas.electricity import ElectricityBill
 from kaghaz.schemas.gas import GasBill
 from kaghaz.schemas.household import BankStatement, Debit, RentAgreement
@@ -42,7 +41,7 @@ def extract_document(
     content_type: str,
     ocr_text: str,
     *,
-    client: anthropic.Anthropic | None = None,
+    client: GeminiClient | None = None,
     model: str | None = None,
     document_type: DocumentType = "electricity_bill",
 ) -> DocumentExtraction:
