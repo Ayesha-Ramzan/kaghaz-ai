@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { askAssistant, getDocumentPage, MAX_QUESTION_CHARS, type Answer, type HistoryEntry } from "@/lib/api";
+import { assistantAction } from "@/lib/assistant-actions";
 import { assistantCopy } from "@/lib/assistant-copy";
 import { MAX_EXCHANGES, readConversation, saveConversation } from "@/lib/assistant-history";
+import { PANEL_CORNERS, useAssistantPanel } from "@/lib/assistant-panel";
 import { typeLabel } from "@/lib/i18n";
 import { makeRecognition, speechLanguage, type Recognition } from "@/lib/speech";
 import { Icon } from "./Icon";
-import { useLocale } from "./LanguageProvider";
+import { useLanguage, useLocale } from "./LanguageProvider";
 import styles from "./DocumentAssistant.module.css";
 
 type Draft = { question: string; time: number; answer?: never };
@@ -23,40 +25,72 @@ export function DocumentAssistant() {
   const copy = assistantCopy[locale];
   const pathname = usePathname();
   const currentId = pathname?.match(/^\/documents\/([1-9]\d{0,14})$/)?.[1] ?? "";
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, bounds, start, move, finish, key } = useAssistantPanel();
   const [open, setOpen] = useState(false);
 
-  function show() {
-    dialog.current?.showModal();
-    setOpen(true);
+  function toggle() {
+    if (dialog.current?.open) {
+      dialog.current.close();
+    } else if (dialog.current) {
+      dialog.current.show();
+      setOpen(true);
+    }
   }
 
   return (
     <>
       <button
         type="button"
-        onClick={show}
+        onClick={toggle}
         aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls="assistant-panel"
         className={styles.launcher}
       >
         <span className={styles.launcherMark}><Icon name="bot" className="size-5" /></span>
         {copy.launcher}
       </button>
       <dialog
+        id="assistant-panel"
         ref={dialog}
         aria-labelledby="assistant-title"
         onClose={() => setOpen(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            dialog.current?.close();
+          }
+        }}
+        data-resized={!!bounds}
+        style={bounds}
         className={styles.panel}
       >
-        <header className={styles.header}>
-          <span className={styles.headerMark}><Icon name="chat" className="size-5" /></span>
-          <h2 id="assistant-title">{copy.title}</h2>
-          <button type="button" aria-label={copy.close} onClick={() => dialog.current?.close()}
-            className={styles.close}>
-            <Icon name="close" className="size-4" />
-          </button>
-        </header>
-        {open && <AssistantSession key={currentId} initialId={currentId} />}
+        <div className={styles.panelFrame}>
+          <header className={styles.header}>
+            <span className={styles.headerMark}><Icon name="bot" className="size-5" /></span>
+            <h2 id="assistant-title">{copy.title}</h2>
+            <button type="button" aria-label={copy.close} onClick={() => dialog.current?.close()}
+              className={styles.close}>
+              <Icon name="close" className="size-4" />
+            </button>
+          </header>
+          {open && <AssistantSession initialId={currentId} />}
+        </div>
+        {open && PANEL_CORNERS.map((corner) => (
+          <button
+            key={corner}
+            type="button"
+            data-corner={corner}
+            aria-label={copy[corner]}
+            className={styles.grip}
+            onPointerDown={start}
+            onPointerMove={(event) => move(event, corner)}
+            onPointerUp={finish}
+            onPointerCancel={finish}
+            onLostPointerCapture={finish}
+            onKeyDown={(event) => key(event, corner)}
+          />
+        ))}
       </dialog>
     </>
   );
@@ -65,7 +99,8 @@ export function DocumentAssistant() {
 function AssistantSession({ initialId }: { initialId: string }) {
   const locale = useLocale();
   const copy = assistantCopy[locale];
-  const [id, setId] = useState(initialId);
+  const [selection, setSelection] = useState<string | null>(null);
+  const id = selection ?? initialId;
   const [documents, setDocuments] = useState<HistoryEntry[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,7 +139,7 @@ function AssistantSession({ initialId }: { initialId: string }) {
         <label htmlFor="assistant-document" className={styles.documentLabel}>{copy.document}</label>
         <div className={styles.documentControl}>
           <span className={styles.fieldMark}><Icon name="paper" className="size-4" /></span>
-          <select id="assistant-document" value={id} onChange={(event) => setId(event.target.value)}>
+          <select id="assistant-document" value={id} onChange={(event) => setSelection(event.target.value)}>
             <option value="">{copy.choose}</option>
             {initialId && !documents.some((row) => String(row.id) === initialId) && (
               <option value={initialId}>{copy.document} #{initialId}</option>
@@ -124,15 +159,16 @@ function AssistantSession({ initialId }: { initialId: string }) {
       {!id && !loading && !listError && documents.length === 0 && cursor === null && (
         <p className={styles.caption}>{copy.empty}</p>
       )}
-      <AssistantChat key={id} id={id} />
+      <AssistantChat key={id} id={id} latestId={documents[0]?.id} />
     </div>
   );
 }
 
-function AssistantChat({ id }: { id: string }) {
-  const locale = useLocale();
+function AssistantChat({ id, latestId }: { id: string; latestId?: number }) {
+  const router = useRouter();
+  const { locale, setLocale } = useLanguage();
   const copy = assistantCopy[locale];
-  const [mode, setMode] = useState<"message" | "voice">("message");
+  const [mode, setMode] = useState<"message" | "voice">("voice");
   const [question, setQuestion] = useState("");
   const [conversation, setConversation] = useState(() => readConversation(id));
   const [pending, setPending] = useState<Draft | null>(null);
@@ -227,7 +263,7 @@ function AssistantChat({ id }: { id: string }) {
   }
 
   function startCall() {
-    if (!id || request.current || activeCall.current) return;
+    if (request.current || activeCall.current) return;
     setError(null);
     const call = Symbol("assistant call");
     activeCall.current = call;
@@ -267,11 +303,64 @@ function AssistantChat({ id }: { id: string }) {
     }
   }
 
+  function runAction(input: string): Answer | null {
+    const action = assistantAction(input);
+    if (!action) return null;
+    let destination: string;
+    let answer: string;
+    switch (action.kind) {
+      case "help":
+        return { found: true, answer: copy.help, quotes: [] };
+      case "language":
+        setLocale(action.locale);
+        return { found: true, answer: copy.changedLanguage, quotes: [] };
+      case "history":
+        destination = "/history";
+        answer = copy.openedHistory;
+        break;
+      case "upload":
+        destination = action.type ? `/?type=${action.type}` : "/";
+        answer = copy.openedUpload;
+        break;
+      case "sample":
+        destination = "/documents/sample";
+        answer = copy.openedSample;
+        break;
+      case "latest":
+        if (!latestId) return { found: true, answer: copy.noLatest, quotes: [] };
+        destination = `/documents/${latestId}`;
+        answer = copy.openedDocument;
+        break;
+      case "document":
+        destination = `/documents/${action.id}`;
+        answer = copy.openedDocument;
+        break;
+    }
+    router.push(destination);
+    return { found: true, answer, quotes: [] };
+  }
+
+  function append(draft: Draft, answer: Answer) {
+    setConversation((current) => ({
+      ...current,
+      exchanges: [...current.exchanges, { ...draft, answer }].slice(-MAX_EXCHANGES),
+    }));
+  }
+
   async function send(input: string, call?: symbol) {
-    if (!id || !input || request.current || (call && activeCall.current !== call)) return;
+    if (!input || request.current || (call && activeCall.current !== call)) return;
+    const draft = createDraft(input);
+    const localAnswer = runAction(input) ?? (!id
+      ? { found: true, answer: copy.chooseForQuestion, quotes: [] }
+      : null);
+    setError(null);
+    if (localAnswer) {
+      append(draft, localAnswer);
+      if (call) speak(localAnswer.answer, call);
+      return;
+    }
     const controller = new AbortController();
     const submission = { controller, call };
-    const draft = createDraft(input);
     request.current = submission;
     setPending(draft);
     setError(null);
@@ -279,11 +368,7 @@ function AssistantChat({ id }: { id: string }) {
     try {
       answer = await askAssistant(Number(id), input, locale, controller.signal);
       if (controller.signal.aborted) return;
-      const exchange = { ...draft, answer };
-      setConversation((current) => ({
-        ...current,
-        exchanges: [...current.exchanges, exchange].slice(-MAX_EXCHANGES),
-      }));
+      append(draft, answer);
     } catch {
       if (controller.signal.aborted) return;
       setQuestion(input);
@@ -300,7 +385,7 @@ function AssistantChat({ id }: { id: string }) {
 
   function ask(event: FormEvent) {
     event.preventDefault();
-    if (!question.trim() || !id || request.current) return;
+    if (!question.trim() || request.current) return;
     void send(question.trim());
     setQuestion("");
   }
@@ -382,11 +467,12 @@ function AssistantChat({ id }: { id: string }) {
 
       {voiceMode ? (
         <div className={styles.callFooter}>
-          <button type="button" className={styles.callButton} data-active={inCall} disabled={!inCall && (!id || !!pending)}
+          <button type="button" className={styles.callButton} data-active={inCall} disabled={!inCall && !!pending}
             onClick={inCall ? endCall : startCall}>
             <Icon name="phone" className="size-4" /> {inCall ? copy.endCall : copy.startCall}
           </button>
-          <p className={styles.caption}>{copy.voicePrivacy}</p>
+          <p className={styles.caption}>{id ? copy.voicePrivacy : copy.commandHint}</p>
+          {!id && <p className={styles.caption}>{copy.voicePrivacy}</p>}
         </div>
       ) : (
         <div className={styles.messageFooter}>
@@ -404,11 +490,11 @@ function AssistantChat({ id }: { id: string }) {
                 event.currentTarget.form?.requestSubmit();
               }}
               placeholder={copy.placeholder} enterKeyHint="send" dir="auto" rows={1} maxLength={MAX_QUESTION_CHARS} disabled={!!pending} />
-            <button type="submit" className={styles.send} aria-label={copy.send} disabled={!id || !question.trim() || !!pending}>
+            <button type="submit" className={styles.send} aria-label={copy.send} disabled={!question.trim() || !!pending}>
               <Icon name="send" className="size-4" />
             </button>
           </form>
-          <p className={styles.caption}>{copy.privacy}</p>
+          <p className={styles.caption}>{id ? copy.privacy : copy.commandHint}</p>
         </div>
       )}
     </div>

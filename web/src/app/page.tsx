@@ -1,14 +1,15 @@
 import { HomeUpload } from "@/components/HomeUpload";
 import { Icon } from "@/components/Icon";
+import { documentType } from "@/lib/bill";
 import { isRtl, t } from "@/lib/i18n";
 import { getLocale } from "@/lib/server-locale";
 
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ document?: string | string[] }>;
+  searchParams: Promise<{ document?: string | string[]; type?: string | string[] }>;
 }) {
-  const [locale, { document }] = await Promise.all([getLocale(), searchParams]);
+  const [locale, { document, type }] = await Promise.all([getLocale(), searchParams]);
   const activeId = typeof document === "string" && /^[1-9]\d{0,14}$/.test(document)
     ? Number(document)
     : null;
@@ -33,7 +34,7 @@ export default async function Home({
         </p>
       </section>
 
-      <HomeUpload activeId={activeId} />
+      <HomeUpload activeId={activeId} preferredType={typeof type === "string" ? documentType(type) ?? undefined : undefined} />
 
       <section dir={direction} aria-labelledby="steps-heading">
         <h2 id="steps-heading" className="text-xl font-bold text-emerald-950">{t(locale, "home.howItWorks")}</h2>

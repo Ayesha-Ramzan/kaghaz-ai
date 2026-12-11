@@ -43,15 +43,16 @@
 
 .panel {
   position: fixed;
+  z-index: 30;
   inset: auto;
   inset-inline-end: max(.75rem, env(safe-area-inset-right));
   inset-block-end: max(.75rem, env(safe-area-inset-bottom));
   margin: 0;
-  inline-size: min(27rem, calc(100% - 1.5rem));
-  max-inline-size: none;
-  max-block-size: min(45rem, calc(100dvh - 1.5rem));
-  overflow: auto;
-  overscroll-behavior: contain;
+  inline-size: min(23rem, calc(100% - 1.5rem));
+  block-size: min(37rem, calc(100dvh - 1.5rem));
+  max-inline-size: calc(100% - 1rem);
+  max-block-size: calc(100dvh - 1rem);
+  overflow: visible;
   border: 1px solid #d6e2db;
   border-radius: 1.35rem;
   background: #f6f9f7;
@@ -59,15 +60,58 @@
   box-shadow: 0 30px 85px #0b241b4d, 0 8px 24px #0b241b26;
 }
 
-.panel::backdrop {
-  background: #0c221744;
+.panel[data-resized="true"] {
+  inset-inline-end: auto;
+  inset-block-end: auto;
+}
+
+.panel[data-resized="true"]:dir(rtl) {
+  right: auto;
+}
+
+.panelFrame {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.grip {
+  position: absolute;
+  z-index: 2;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 7px;
+  padding: 0;
+  touch-action: none;
+}
+
+.grip::after {
+  position: absolute;
+  inset: 7px;
+  border-left: 2px solid #4e9a7d;
+  border-top: 2px solid #4e9a7d;
+  border-top-left-radius: 2px;
+  content: "";
+}
+
+.grip:hover::after, .grip:focus-visible::after {
+  border-color: #18a56f;
+}
+
+.grip[data-corner="topLeft"] { left: -3px; top: -3px; cursor: nwse-resize; }
+.grip[data-corner="topRight"] { right: -3px; top: -3px; cursor: nesw-resize; transform: rotate(90deg); }
+.grip[data-corner="bottomRight"] { right: -3px; bottom: -3px; cursor: nwse-resize; transform: rotate(180deg); }
+.grip[data-corner="bottomLeft"] { left: -3px; bottom: -3px; cursor: nesw-resize; transform: rotate(270deg); }
+
+.grip[data-corner^="top"]::after {
+  border-color: #b4e6c7;
 }
 
 .header {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 1;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: .75rem;
   min-block-size: 4.5rem;
@@ -111,6 +155,12 @@
 }
 
 .body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: .95rem;
 }
 
@@ -179,7 +229,9 @@
 }
 
 .chat {
-  display: grid;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   gap: .75rem;
 }
 
@@ -314,6 +366,8 @@
 
 .thread {
   display: grid;
+  flex: 1 1 6rem;
+  align-content: start;
   gap: .7rem;
   min-block-size: 2.25rem;
   max-block-size: min(16rem, 36dvh);
@@ -324,7 +378,8 @@
 }
 
 .thread:empty {
-  display: none;
+  display: block;
+  min-block-size: 0;
 }
 
 .bubbleMeta {

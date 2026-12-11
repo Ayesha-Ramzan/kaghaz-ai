@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api";
+import type { DocumentType } from "@/lib/bill";
 import { isRtl, t } from "@/lib/i18n";
 import { useDocumentStatus } from "@/lib/useDocumentStatus";
 import { DocumentView } from "./DocumentView";
@@ -11,7 +12,10 @@ import { Icon } from "./Icon";
 import { useLocale } from "./LanguageProvider";
 import { Upload } from "./Upload";
 
-export function HomeUpload({ activeId }: { activeId: number | null }) {
+export function HomeUpload({ activeId, preferredType }: {
+  activeId: number | null;
+  preferredType?: DocumentType;
+}) {
   const router = useRouter();
   const locale = useLocale();
   const [submittedId, setSubmittedId] = useState<number | null>(null);
@@ -28,7 +32,9 @@ export function HomeUpload({ activeId }: { activeId: number | null }) {
 
   function showUpload(documentId: number) {
     setSubmittedId(documentId);
-    window.history.replaceState(null, "", `/?document=${documentId}`);
+    const params = new URLSearchParams({ document: String(documentId) });
+    if (preferredType) params.set("type", preferredType);
+    window.history.replaceState(null, "", `/?${params}`);
   }
 
   return (
@@ -39,7 +45,7 @@ export function HomeUpload({ activeId }: { activeId: number | null }) {
           {t(locale, "home.sample")} <Icon name="arrow" className="size-4" />
         </Link>
       </div>
-      <Upload processing={processing} onUploaded={showUpload} />
+      <Upload key={preferredType} initialType={preferredType} processing={processing} onUploaded={showUpload} />
       {failure && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-900">
         {errorMessage(failure.cause, locale)}
       </p>}

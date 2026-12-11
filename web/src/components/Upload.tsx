@@ -10,8 +10,9 @@ import { useLocale, useTranslate } from "./LanguageProvider";
 
 const button = "cursor-pointer rounded-lg px-4 py-2.5 text-center text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700";
 
-export function Upload({ processing = false, onUploaded }: {
+export function Upload({ processing = false, onUploaded, initialType = "electricity_bill" }: {
   processing?: boolean;
+  initialType?: DocumentType;
   onUploaded?: (documentId: number) => void;
 } = {}) {
   const locale = useLocale();
@@ -21,7 +22,7 @@ export function Upload({ processing = false, onUploaded }: {
   const [busy, setBusy] = useState(false);
   const working = busy || processing;
   const [over, setOver] = useState(false);
-  const [type, setType] = useState<DocumentType>("electricity_bill");
+  const [type, setType] = useState<DocumentType>(initialType);
   const [error, setError] = useState<{ text: string; offline: boolean } | null>(null);
 
   // A file dropped beside the box would otherwise replace the app with that file.
