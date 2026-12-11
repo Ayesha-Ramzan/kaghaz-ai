@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useLocale, useTranslate } from "./LanguageProvider";
+import { t, type Locale } from "@/lib/i18n";
+import { useLocale } from "./LanguageProvider";
 
 // Amounts, dates and counts: isolated left-to-right so RTL does not reorder them.
 const NUMERIC = /((?:PKR )?-?\d(?:[\d,./-]*\d)?%?)/;
@@ -18,9 +19,13 @@ export function UrduText({ text }: { text: string }) {
   );
 }
 
-export function UrduPanel({ urdu, roman }: { urdu: string[]; roman: string[] }) {
-  const locale = useLocale();
-  const translate = useTranslate();
+export function UrduPanel({ urdu, roman, localeOverride }: {
+  urdu: string[];
+  roman: string[];
+  localeOverride?: Locale;
+}) {
+  const pageLocale = useLocale();
+  const locale = localeOverride ?? pageLocale;
   // Urdu and English show the Urdu script first; Roman Urdu shows Latin first.
   // The toggle is remembered per locale, so switching language resets it.
   const [choice, setChoice] = useState({ locale, latin: locale === "ur-Latn" });
@@ -30,7 +35,7 @@ export function UrduPanel({ urdu, roman }: { urdu: string[]; roman: string[] }) 
     <section className="rounded-xl border border-stone-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">
-          {latin ? translate("urdu.headingRoman") : translate("urdu.heading")}
+          {latin ? t(locale, "urdu.headingRoman") : t(locale, "urdu.heading")}
         </h2>
         <button
           type="button"
@@ -38,7 +43,7 @@ export function UrduPanel({ urdu, roman }: { urdu: string[]; roman: string[] }) 
           onClick={() => setChoice({ locale, latin: !latin })}
           className="rounded-lg border border-emerald-800 px-3 py-1 text-sm text-emerald-900 aria-pressed:bg-emerald-800 aria-pressed:text-white"
         >
-          {translate("urdu.roman")}
+          {t(locale, "urdu.roman")}
         </button>
       </div>
       <div

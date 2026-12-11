@@ -11,7 +11,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   if (id !== "sample" && !/^\d{1,15}$/.test(id)) notFound();
   const locale = await getLocale();
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className={id === "sample" ? "mx-auto max-w-3xl" : undefined}>
       <Link href="/history" className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 hover:underline">
         <Icon name="back" className="size-4" /> {t(locale, "document.back")}
       </Link>

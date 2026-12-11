@@ -22,9 +22,10 @@ const FAILURES: Record<string, MessageKey> = {
 };
 
 /** What the API says about one real document. Never shows sample values. */
-export function DocumentView({ document, locale = DEFAULT_LOCALE }: {
+export function DocumentView({ document, locale = DEFAULT_LOCALE, paired = false }: {
   document: ApiDocument | null;
   locale?: Locale;
+  paired?: boolean;
 }) {
   if (!document) return <p>{t(locale, "document.reading")}</p>;
   const type = documentType(document.type);
@@ -62,7 +63,9 @@ export function DocumentView({ document, locale = DEFAULT_LOCALE }: {
             : t(locale, "document.skippedMany", { count: document.skipped_pages, noun })}
         </p>
       )}
-      <UrduPanel {...explain(document.fields, document.findings, type)} />
+      {(!paired || locale === "ur") && (
+        <UrduPanel {...explain(document.fields, document.findings, type)} localeOverride={paired ? locale : undefined} />
+      )}
       <BillFields bill={document.fields} type={type} locale={locale} />
       {document.findings.length > 0 && <Findings findings={document.findings} noun={noun} locale={locale} />}
       {document.dropped_findings > 0 && (
@@ -70,7 +73,7 @@ export function DocumentView({ document, locale = DEFAULT_LOCALE }: {
           {t(locale, "document.dropped", { noun })}
         </p>
       )}
-      {type === "rent_agreement" && <RentQuestions id={document.id} />}
+      {!paired && type === "rent_agreement" && <RentQuestions id={document.id} />}
     </div>
   );
 }

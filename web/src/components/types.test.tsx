@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getDocument } from "@/lib/api";
@@ -7,13 +7,15 @@ import { DOCUMENT_TYPES, TYPE_FIELDS, type Bill, type DocumentType } from "@/lib
 import { explain } from "@/lib/explain";
 import { proxyQuestion } from "@/lib/proxy";
 import { DocumentView } from "./DocumentView";
+import { HomeUpload } from "./HomeUpload";
 import { RentQuestions } from "./RentQuestions";
 import { SampleDocument } from "./SampleDocument";
 import { Upload } from "./Upload";
 import { UrduPanel } from "./UrduPanel";
 
-const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+const replace = vi.fn();
+const router = { replace };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 afterEach(() => {
   cleanup();
@@ -59,27 +61,67 @@ const item = (field: string, value: string, extra: Record<string, unknown> = {})
 });
 
 describe("upload", () => {
-  const upload = async () => {
+  const upload = async (onUploaded: ReturnType<typeof vi.fn>) => {
     const input = screen.getByLabelText("Choose a file");
     const file = new File(["%PDF-"], "x.pdf", { type: "application/pdf" });
     fireEvent.change(input, { target: { files: [file] } });
-    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/documents/3"));
+    expect(onUploaded).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Process document" }));
+    await vi.waitFor(() => expect(onUploaded).toHaveBeenCalledWith(3));
   };
+
+  it("keeps a spinner in the process button while the server is reading", () => {
+    const { rerender } = render(<Upload processing />);
+    const button = screen.getByRole("button", { name: "Processing…" });
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(button.querySelector("span")?.className).toContain("animate-spin");
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+
+    rerender(<Upload processing={false} />);
+    const idle = screen.getByRole("button", { name: "Process document" });
+    expect(idle.getAttribute("aria-busy")).toBe("false");
+    expect(idle.querySelector("span")).toBeNull();
+  });
 
   it.each([null, "gas_bill", "rent_agreement", "bank_statement"])(
     "sends the chosen type (%s)",
     async (choice) => {
-      push.mockClear();
+      const onUploaded = vi.fn();
       const mock = stubFetch({ id: 3 }, 202);
-      render(<Upload />);
+      render(<Upload onUploaded={onUploaded} />);
       if (choice) {
         fireEvent.click(screen.getByRole("radio", { name: DOCUMENT_TYPES[choice as DocumentType] }));
       }
-      await upload();
+      await upload(onUploaded);
       const form = mock.mock.calls[0][1]?.body as FormData;
       expect(form.get("document_type")).toBe(choice ?? "electricity_bill");
     },
   );
+});
+
+describe("upload navigation", () => {
+  it("keeps the spinner on the upload page until the document is ready", async () => {
+    vi.useFakeTimers();
+    replace.mockClear();
+    try {
+      const id = 7;
+      const document = { id, type: "electricity_bill", status: "processing" };
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(Response.json(document))
+        .mockResolvedValueOnce(Response.json({ ...document, status: "ready" }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      render(<HomeUpload activeId={id} />);
+      await act(async () => {});
+      expect(screen.getByRole("button", { name: "Processing…" }).getAttribute("aria-busy")).toBe("true");
+      expect(replace).not.toHaveBeenCalled();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(replace).toHaveBeenCalledWith("/documents/7");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("each type", () => {
