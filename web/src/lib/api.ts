@@ -255,11 +255,19 @@ export interface Answer {
   quotes: string[];
 }
 
-export async function askQuestion(id: number, question: string): Promise<Answer> {
-  const { found, answer, quotes } = await send(`/api/documents/${id}/questions`, {
+export function askQuestion(id: number, question: string): Promise<Answer> {
+  return sendQuestion(`/api/documents/${id}/questions`, { question });
+}
+
+export function askAssistant(id: number, question: string, locale: Locale): Promise<Answer> {
+  return sendQuestion(`/api/documents/${id}/assistant`, { question, locale });
+}
+
+async function sendQuestion(path: string, input: { question: string; locale?: Locale }): Promise<Answer> {
+  const { found, answer, quotes } = await send(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify(input),
   });
   if (typeof found !== "boolean" || typeof answer !== "string" || !isStrings(quotes)) {
     throw new ApiError(502);

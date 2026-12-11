@@ -31,7 +31,13 @@ from kaghaz.checks import run_checks
 from kaghaz.config import Settings, get_settings
 from kaghaz.db import Document, DocumentStatus, Reminder, make_sessionmaker
 from kaghaz.extract import DocumentType, RenderError, extract_document
-from kaghaz.extract.questions import MAX_QUESTION_CHARS, RentAnswer, answer_question
+from kaghaz.extract.questions import (
+    DOCUMENT_NAMES,
+    MAX_QUESTION_CHARS,
+    QuestionLocale,
+    RentAnswer,
+    answer_question,
+)
 from kaghaz.llm import GeminiClient, LLMError
 from kaghaz.paperless import (
     PaperlessClient,
@@ -304,30 +310,53 @@ class QuestionIn(BaseModel):
         return value.strip()
 
 
+class AssistantQuestionIn(QuestionIn):
+    locale: QuestionLocale = "ur"
+
+
 @router.post("/documents/{document_id}/questions", response_model=RentAnswer)
 async def ask_question(document_id: int, body: QuestionIn, request: Request):
-    """Answer from the rent agreement's own text. Neither side is logged or stored."""
+    return await _ask_about_document(document_id, body, request)
+
+
+@router.post("/documents/{document_id}/assistant", response_model=RentAnswer)
+async def ask_assistant(document_id: int, body: AssistantQuestionIn, request: Request):
+    return await _ask_about_document(document_id, body, request, locale=body.locale)
+
+
+async def _ask_about_document(
+    document_id: int, body: QuestionIn, request: Request, *, locale: QuestionLocale | None = None
+) -> RentAnswer:
+    """Answer from this one document. Questions and answers are not stored or logged."""
     app = request.app
     with app.state.sessions() as session:
         document = session.get(Document, document_id)
     if document is None:
         raise HTTPException(404, "Document not found")
-    if document.type != "rent_agreement" or document.status != DocumentStatus.READY:
+    if locale is None and (document.type != "rent_agreement" or document.status != DocumentStatus.READY):
         raise HTTPException(409, "Questions need a rent agreement that is ready")
+    if locale is not None and (
+        document.type not in DOCUMENT_NAMES
+        or document.status != DocumentStatus.READY
+        or document.paperless_id is None
+    ):
+        raise HTTPException(409, "The assistant needs a document that has been read")
     try:
         source = await app.state.paperless.get_document(document.paperless_id)
+        options = {} if locale is None else {"document_type": document.type, "locale": locale}
         return await asyncio.to_thread(
             answer_question,
             source.content,
             body.question,
             client=app.state.llm,
             model=app.state.settings.kaghaz_model,
+            **options,
         )
     except PaperlessError:
         raise HTTPException(502, "Document storage is unavailable") from None
-    except Exception as exc:  # noqa: BLE001 - a traceback here could quote the agreement
+    except Exception as exc:  # noqa: BLE001 - a traceback here could quote the document
         log.warning("question on document %s failed: %s", document_id, type(exc).__name__)
-        raise HTTPException(502, "The agreement could not be searched") from None
+        raise HTTPException(502, "The document could not be searched") from None
 
 
 class ReminderOut(BaseModel):

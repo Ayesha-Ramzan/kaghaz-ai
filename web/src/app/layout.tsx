@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DocumentAssistant } from "@/components/DocumentAssistant";
 import { SiteHeader } from "@/components/SiteHeader";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import { t } from "@/lib/i18n";
@@ -22,6 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <footer className="border-t border-stone-200 py-4">
             <p className="site-width text-center text-xs text-stone-600">{t(locale, "footer.storage")}</p>
           </footer>
+          <DocumentAssistant />
         </LanguageProvider>
       </body>
     </html>

@@ -40,6 +40,8 @@ npm --prefix web run dev
 
 Open `http://localhost:3000`. The sample bill is available without an API key. Real uploads accept PDF, JPG and PNG. The web server uses a shared API token for a single-user local install. Keep it on loopback or put it behind access control. Uploaded files are stored in Paperless, and Gemini receives the document images and OCR text.
 
+The **Kaghaz Assistant** button opens on Upload, History and document pages. Choose a processed document to ask a question by message or dictate one in **Voice** mode. Gemini receives the question and the selected document's OCR text, and the answer includes excerpts from that document. The browser asks for microphone access and may use its speech service. You can edit the transcript before sending. Voice capture and playback depend on the browser and its installed languages.
+
 ### Optional integrations
 
 - Create a webhook in a private Discord channel under **Edit Channel → Integrations → Webhooks**, then copy its URL into `DISCORD_WEBHOOK_URL` in `.env`. Reminders can include the company, bill month, due date and amount. By default they are scheduled for 09:00 Asia/Karachi three days before the due date and on the due date. Rent reminders require a printed monthly payment day and lease dates. The renewal reminder uses the lease end date. The bearer-protected `GET /reminders` lists the schedule and sent status. Keep the API running for delivery.

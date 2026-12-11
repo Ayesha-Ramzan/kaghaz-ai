@@ -94,6 +94,8 @@ Document:
 - `.venv/bin/python -m pytest tests/api -q`
 - `.venv/bin/python -m compileall -q kaghaz/`
 
+- `POST /documents/{id}/assistant` takes `{question, locale}` and answers from one ready document of any supported type. It returns `{found, answer, quotes}`. Quotes must appear in that document's OCR text. Locales are `en`, `ur` and `ur-Latn`.
+
 ## Gotchas
 - `/api/tasks/` in API v10 is paginated and reports the new id in `result_data.document_id`; v9 differs, so the version is pinned. Needs Paperless-ngx 3.x. Not yet checked against a live server (status casing is compared case-insensitively).
 - `.venv` is shared with the main checkout, where `kaghaz` is installed editable. `python -m pytest` from the worktree imports the worktree's code; a bare `pytest` may not.
