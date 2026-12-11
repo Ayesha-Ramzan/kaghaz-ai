@@ -398,7 +398,12 @@ function AssistantChat({ id }: { id: string }) {
           <form onSubmit={ask} className={styles.composer}>
             <label htmlFor="assistant-question" className="sr-only">{copy.question}</label>
             <textarea id="assistant-question" value={question} onChange={(event) => setQuestion(event.target.value)}
-              placeholder={copy.placeholder} dir="auto" rows={1} maxLength={MAX_QUESTION_CHARS} disabled={!!pending} />
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }}
+              placeholder={copy.placeholder} enterKeyHint="send" dir="auto" rows={1} maxLength={MAX_QUESTION_CHARS} disabled={!!pending} />
             <button type="submit" className={styles.send} aria-label={copy.send} disabled={!id || !question.trim() || !!pending}>
               <Icon name="send" className="size-4" />
             </button>
