@@ -7,6 +7,7 @@ here logs them, and no exception message or cause holds request or response text
 import base64
 import os
 import re
+import time
 from collections.abc import Sequence
 from typing import TypeVar
 
@@ -56,19 +57,21 @@ class GeminiClient:
     ) -> tuple[str, str]:
         if not re.fullmatch(r"gemini-[a-zA-Z0-9][a-zA-Z0-9._-]*", model):
             raise LLMRequestError("KAGHAZ_MODEL must be a Gemini model ID")
+        payload = {
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {
+                "maxOutputTokens": max_tokens,
+                "responseMimeType": "application/json",
+                "responseJsonSchema": schema,
+            },
+        }
         try:
-            response = self._http.post(
-                f"models/{model}:generateContent",
-                json={
-                    "contents": [{"role": "user", "parts": parts}],
-                    "generationConfig": {
-                        "maxOutputTokens": max_tokens,
-                        "responseMimeType": "application/json",
-                        "responseJsonSchema": schema,
-                    },
-                },
-            )
-            response.raise_for_status()
+            for delay in (1, 2, None):
+                response = self._http.post(f"models/{model}:generateContent", json=payload)
+                if response.status_code not in {502, 503, 504} or delay is None:
+                    response.raise_for_status()
+                    break
+                time.sleep(delay)
         except httpx.HTTPStatusError as error:
             raise LLMRequestError(f"Gemini API returned status {error.response.status_code}") from None
         except httpx.RequestError as error:
