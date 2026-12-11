@@ -5,12 +5,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ChangeEvent, type DragEvent } from "react";
 import { ApiError, errorMessage, MAX_UPLOAD_BYTES, uploadDocument } from "@/lib/api";
 import { DOCUMENT_TYPES, type DocumentType } from "@/lib/bill";
+import { typeLabel } from "@/lib/i18n";
 import { DocumentIcon, Icon } from "./Icon";
+import { useLocale, useTranslate } from "./LanguageProvider";
 
 const button = "cursor-pointer rounded-lg px-4 py-2.5 text-center text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700";
 
 export function Upload() {
   const router = useRouter();
+  const locale = useLocale();
+  const translate = useTranslate();
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const [type, setType] = useState<DocumentType>("electricity_bill");
@@ -31,7 +35,7 @@ export function Upload() {
     if (!file || busy) return;
     setError(null);
     if (file.size > MAX_UPLOAD_BYTES) {
-      setError({ text: errorMessage(new ApiError(413)), offline: false });
+      setError({ text: errorMessage(new ApiError(413), locale), offline: false });
       return;
     }
     setBusy(true);
@@ -40,7 +44,7 @@ export function Upload() {
       router.push(`/documents/${document.id}`);
     } catch (cause) {
       const offline = cause instanceof ApiError && cause.unreachable;
-      setError({ text: errorMessage(cause), offline });
+      setError({ text: errorMessage(cause, locale), offline });
       setBusy(false);
     }
   }
@@ -59,7 +63,7 @@ export function Upload() {
   return (
     <div>
       <fieldset className="mb-4" disabled={busy}>
-        <legend className="mb-2 text-sm font-semibold text-stone-700">Document type</legend>
+        <legend className="mb-2 text-sm font-semibold text-stone-700">{translate("upload.type")}</legend>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {(Object.keys(DOCUMENT_TYPES) as DocumentType[]).map((value) => (
             <label key={value}
@@ -67,7 +71,7 @@ export function Upload() {
               <input type="radio" name="document-type" value={value} checked={type === value}
                 onChange={() => setType(value)} className="sr-only" />
               <DocumentIcon type={value} />
-              <span>{DOCUMENT_TYPES[value]}</span>
+              <span>{typeLabel(locale, value)}</span>
             </label>
           ))}
         </div>
@@ -86,31 +90,31 @@ export function Upload() {
         <span className="grid size-10 place-items-center rounded-xl bg-white text-emerald-800">
           <Icon name="upload" />
         </span>
-        <p className="hidden text-sm font-semibold text-stone-700 pointer-fine:block">Drag a document here</p>
+        <p className="hidden text-sm font-semibold text-stone-700 pointer-fine:block">{translate("upload.drag")}</p>
         <div className="flex flex-wrap justify-center gap-2">
           <label className={`${button} bg-emerald-900 text-white hover:bg-emerald-800`}>
-            Choose a file
+            {translate("upload.choose")}
             <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={pick}
               disabled={busy} className="sr-only" />
           </label>
           <label className={`${button} border border-emerald-800 bg-white text-emerald-900 pointer-fine:hidden`}>
-            Take a photo
+            {translate("upload.photo")}
             <input type="file" accept="image/jpeg,image/png" capture="environment" onChange={pick}
               disabled={busy} className="sr-only" />
           </label>
         </div>
-        <p className="text-center text-xs text-stone-500">PDF, JPG or PNG, up to 10 MB</p>
+        <p className="text-center text-xs text-stone-500">{translate("upload.hint")}</p>
       </div>
       <div aria-live="polite" className="mt-3">
-        {busy && <p>Uploading…</p>}
+        {busy && <p>{translate("upload.busy")}</p>}
         {error && (
           <div className="rounded-lg bg-red-50 p-3 text-red-900">
             <p>{error.text}</p>
             {error.offline && (
               <p className="mt-1">
-                Your file was not uploaded.{" "}
+                {translate("upload.notUploaded")}{" "}
                 <Link href="/documents/sample" className="font-semibold underline">
-                  See a sample bill
+                  {translate("home.sample")}
                 </Link>
               </p>
             )}

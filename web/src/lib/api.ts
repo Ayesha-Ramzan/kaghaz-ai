@@ -12,6 +12,7 @@ import {
   type Field,
   type Finding,
 } from "./bill";
+import { DEFAULT_LOCALE, t, type Locale, type MessageKey } from "./i18n";
 
 export type DocumentStatus = "processing" | "ready" | "failed";
 
@@ -266,33 +267,36 @@ export async function askQuestion(id: number, question: string): Promise<Answer>
   return { found, answer, quotes };
 }
 
-export function questionErrorMessage(error: unknown): string {
+export function questionErrorMessage(error: unknown, locale: Locale = DEFAULT_LOCALE): string {
   const status = error instanceof ApiError ? error.status : -1;
-  if (status === 409) return "Questions work only on a rent agreement that has been read.";
-  if (status === 502) return "The question could not be answered right now. Try again.";
-  return errorMessage(error);
+  if (status === 409) return t(locale, "questions.error.409");
+  if (status === 502) return t(locale, "questions.error.502");
+  return errorMessage(error, locale);
 }
 
-export function errorMessage(error: unknown): string {
+/** A stable key, so stored errors can be shown in whichever language is current. */
+export function errorKey(error: unknown): MessageKey {
   const status = error instanceof ApiError ? error.status : -1;
-  if (error instanceof ApiError && error.unreachable) {
-    return "The Kaghaz server is not reachable.";
-  }
+  if (error instanceof ApiError && error.unreachable) return "error.unreachable";
   switch (status) {
     case 0:
-      return "No connection. Check your network and try again.";
+      return "error.network";
     case 401:
     case 503:
-      return "The server is not set up correctly (API token).";
+      return "error.config";
     case 404:
-      return "This document was not found.";
+      return "error.notFound";
     case 413:
-      return "The file is too large (maximum 10 MB).";
+      return "error.tooLarge";
     case 415:
-      return "Only PDF, JPG and PNG files are accepted.";
+      return "error.type";
     case 502:
-      return "Document storage is unavailable. Try again later.";
+      return "error.storage";
     default:
-      return "Something went wrong. Try again.";
+      return "error.generic";
   }
+}
+
+export function errorMessage(error: unknown, locale: Locale = DEFAULT_LOCALE): string {
+  return t(locale, errorKey(error));
 }

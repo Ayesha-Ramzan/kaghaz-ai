@@ -2,9 +2,12 @@
 
 import { useState, type FormEvent } from "react";
 import { askQuestion, MAX_QUESTION_CHARS, questionErrorMessage, type Answer } from "@/lib/api";
+import { useLocale, useTranslate } from "./LanguageProvider";
 import { UrduText } from "./UrduPanel";
 
 export function RentQuestions({ id }: { id: number }) {
+  const locale = useLocale();
+  const translate = useTranslate();
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -19,7 +22,7 @@ export function RentQuestions({ id }: { id: number }) {
     try {
       setAnswer(await askQuestion(id, question.trim()));
     } catch (cause) {
-      setError(questionErrorMessage(cause));
+      setError(questionErrorMessage(cause, locale));
     } finally {
       setPending(false);
     }
@@ -27,13 +30,11 @@ export function RentQuestions({ id }: { id: number }) {
 
   return (
     <section className="space-y-3 rounded-xl border border-stone-200 bg-white p-4">
-      <h2 className="font-semibold">Ask about this agreement</h2>
-      <p className="text-xs text-stone-500">
-        Your question and the agreement are sent to the AI provider set up on your server.
-      </p>
+      <h2 className="font-semibold">{translate("questions.title")}</h2>
+      <p className="text-xs text-stone-500">{translate("questions.privacy")}</p>
       <form onSubmit={ask} className="space-y-2">
         <label className="block text-sm font-medium">
-          Your question
+          {translate("questions.label")}
           <textarea
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
@@ -47,20 +48,20 @@ export function RentQuestions({ id }: { id: number }) {
           disabled={pending || !question.trim()}
           className="rounded-lg bg-emerald-800 px-4 py-2 font-semibold text-white disabled:opacity-50"
         >
-          Ask
+          {translate("questions.ask")}
         </button>
       </form>
       <div aria-live="polite">
-        {pending && <p>Reading the agreement…</p>}
+        {pending && <p>{translate("questions.reading")}</p>}
         {error && <p className="text-red-800">{error}</p>}
-        {answer && !answer.found && <p>Not found in the agreement.</p>}
+        {answer && !answer.found && <p>{translate("questions.notFound")}</p>}
         {answer?.found && (
           <>
             <p dir="rtl" lang="ur" className="urdu">
               <UrduText text={answer.answer} />
             </p>
             <h3 className="mt-2 text-xs font-semibold text-stone-600 uppercase">
-              From the agreement
+              {translate("questions.from")}
             </h3>
             <ul className="mt-1 space-y-1 text-sm">
               {answer.quotes.map((quote, index) => (
