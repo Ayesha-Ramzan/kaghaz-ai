@@ -261,10 +261,14 @@ def list_documents(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     # The upper bound is SQLite's: a larger number would be a 500, not a 422.
     before_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+    # The History page shows one section per type; a bad type is a 422.
+    document_type: Annotated[DocumentType | None, Query(alias="type")] = None,
 ):
     query = select(Document).order_by(Document.id.desc()).limit(limit + 1)
     if before_id is not None:
         query = query.where(Document.id < before_id)
+    if document_type is not None:
+        query = query.where(Document.type == document_type)
     with request.app.state.sessions() as session:
         rows = session.scalars(query).all()
     items = [

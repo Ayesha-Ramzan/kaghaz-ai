@@ -29,12 +29,12 @@ All routes except `/health` need `Authorization: Bearer <KAGHAZ_API_TOKEN>`. The
 |---|---|---|
 | `GET /health` | 200 `{"status":"ok"}` | |
 | `POST /documents` (multipart: `file` pdf, jpg, png, max 10 MiB; optional `document_type`) | 202 Document | 401, 411, 413, 415, 422 (no `file`, unknown or unsupported type), 502 (Paperless), 503 (token unset) |
-| `GET /documents` (query `limit` 1-100, default 20; `before_id`) | 200 `{"items": [Row], "next_cursor": 12}`, newest first | 401, 422, 503 |
+| `GET /documents` (query `limit` 1-100, default 20; `before_id`; optional `type` one of the four document types) | 200 `{"items": [Row], "next_cursor": 12}`, newest first | 401, 422 (bad paging value or type), 503 |
 | `GET /documents/{id}` | 200 Document | 401, 404, 503 |
 | `POST /documents/{id}/questions` (JSON `{"question": "..."}`, 1-500 characters, not blank) | 200 `{"found": true, "answer": "...", "quotes": ["..."]}` | 401, 404, 409 (not a ready rent agreement), 422, 502 (Paperless or LLM), 503 |
 | `GET /reminders` | 200 list of Reminder, by `send_on` then `id` | 401, 503 |
 
-History list: pass `next_cursor` back as `before_id`; null means no older rows. Row:
+History list: pass `next_cursor` back as `before_id`; null means no older rows. Pass `type` to get one type's section (the cursor then pages within that type). Row:
 ```json
 {"id": 13, "type": "electricity_bill", "status": "ready", "error": null, "created_at": "2026-12-09T10:00:00Z",
  "summary": {"title": "LESCO", "billing_month": "2026-11-01", "due_date": "2026-12-15", "amount": "12345.50", "flagged": 1}}
