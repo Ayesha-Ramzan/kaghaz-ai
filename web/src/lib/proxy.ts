@@ -35,7 +35,10 @@ async function forward(path: string, init: RequestInit, timeout = 60_000): Promi
   }
   return new Response(await upstream.arrayBuffer(), {
     status: upstream.status,
-    headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
+    headers: {
+      "content-type": upstream.headers.get("content-type") ?? "application/json",
+      "cache-control": "no-store",
+    },
   });
 }
 
@@ -59,6 +62,20 @@ export async function proxyDocument(id: string): Promise<Response> {
   // Digits only, so the id cannot steer the request to another API path.
   if (!/^\d{1,15}$/.test(id)) return reply(404, "Document not found");
   return forward(`/documents/${id}`, { method: "GET" });
+}
+
+export function proxyDocumentPage(request: Request): Promise<Response> {
+  const input = new URL(request.url).searchParams;
+  const query = new URLSearchParams();
+  for (const name of ["limit", "before_id"]) {
+    const value = input.get(name);
+    if (value === null) continue;
+    if (!/^\d{1,19}$/.test(value)) {
+      return Promise.resolve(reply(422, "Invalid history page"));
+    }
+    query.set(name, value);
+  }
+  return forward(`/documents?${query}`, { method: "GET" });
 }
 
 // 500 characters of Urdu with JSON escaping fits well inside this.

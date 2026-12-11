@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ChangeEvent, type DragEvent } from "react";
 import { ApiError, errorMessage, MAX_UPLOAD_BYTES, uploadDocument } from "@/lib/api";
 import { DOCUMENT_TYPES, type DocumentType } from "@/lib/bill";
+import { DocumentIcon, Icon } from "./Icon";
 
-const button = "block w-full cursor-pointer rounded-lg px-4 py-3 text-center font-semibold";
+const button = "cursor-pointer rounded-lg px-4 py-2.5 text-center text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700";
 
 export function Upload() {
   const router = useRouter();
@@ -57,21 +58,20 @@ export function Upload() {
 
   return (
     <div>
-      <label className="mb-3 block text-sm font-medium">
-        Document type
-        <select
-          value={type}
-          disabled={busy}
-          onChange={(event) => setType(event.target.value as DocumentType)}
-          className="mt-1 block w-full rounded-lg border border-stone-300 bg-white p-3 text-base font-normal"
-        >
-          {Object.entries(DOCUMENT_TYPES).map(([value, name]) => (
-            <option key={value} value={value}>
-              {name}
-            </option>
+      <fieldset className="mb-4" disabled={busy}>
+        <legend className="mb-2 text-sm font-semibold text-stone-700">Document type</legend>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {(Object.keys(DOCUMENT_TYPES) as DocumentType[]).map((value) => (
+            <label key={value}
+              className="flex min-h-20 cursor-pointer flex-col items-start justify-center gap-2 rounded-xl border border-stone-200 px-3 py-2.5 text-sm font-semibold text-stone-700 hover:border-emerald-700 has-[:checked]:border-emerald-700 has-[:checked]:bg-emerald-50 has-[:checked]:text-emerald-950 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700">
+              <input type="radio" name="document-type" value={value} checked={type === value}
+                onChange={() => setType(value)} className="sr-only" />
+              <DocumentIcon type={value} />
+              <span>{DOCUMENT_TYPES[value]}</span>
+            </label>
           ))}
-        </select>
-      </label>
+        </div>
+      </fieldset>
       <div
         onDragOver={(event) => {
           event.preventDefault();
@@ -79,33 +79,26 @@ export function Upload() {
         }}
         onDragLeave={() => setOver(false)}
         onDrop={drop}
-        className={`space-y-3 rounded-xl border-2 border-dashed p-5 ${
-          over ? "border-emerald-700 bg-emerald-50" : "border-stone-300 bg-white"
+        className={`flex flex-col items-center gap-3 rounded-xl border border-dashed p-5 text-center sm:py-7 ${
+          over ? "border-emerald-700 bg-emerald-50" : "border-stone-300 bg-stone-50"
         }`}
       >
-        <p className="hidden text-center text-stone-600 md:block">Drag a document here, or</p>
-        {/* Camera only on touch devices: desktops ignore `capture`. */}
-        <label className={`${button} bg-emerald-800 text-white pointer-fine:hidden`}>
-          Take a photo
-          <input
-            type="file"
-            accept="image/jpeg,image/png"
-            capture="environment"
-            onChange={pick}
-            disabled={busy}
-            className="sr-only"
-          />
-        </label>
-        <label className={`${button} border border-emerald-800 text-emerald-900`}>
-          Choose a file
-          <input
-            type="file"
-            accept="application/pdf,image/jpeg,image/png"
-            onChange={pick}
-            disabled={busy}
-            className="sr-only"
-          />
-        </label>
+        <span className="grid size-10 place-items-center rounded-xl bg-white text-emerald-800">
+          <Icon name="upload" />
+        </span>
+        <p className="hidden text-sm font-semibold text-stone-700 pointer-fine:block">Drag a document here</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <label className={`${button} bg-emerald-900 text-white hover:bg-emerald-800`}>
+            Choose a file
+            <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={pick}
+              disabled={busy} className="sr-only" />
+          </label>
+          <label className={`${button} border border-emerald-800 bg-white text-emerald-900 pointer-fine:hidden`}>
+            Take a photo
+            <input type="file" accept="image/jpeg,image/png" capture="environment" onChange={pick}
+              disabled={busy} className="sr-only" />
+          </label>
+        </div>
         <p className="text-center text-xs text-stone-500">PDF, JPG or PNG, up to 10 MB</p>
       </div>
       <div aria-live="polite" className="mt-3">

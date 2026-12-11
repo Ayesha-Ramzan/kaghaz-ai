@@ -32,6 +32,25 @@ export interface ApiDocument {
   skipped_pages: number;
 }
 
+export interface HistoryEntry {
+  id: number;
+  type: string | null;
+  status: DocumentStatus;
+  created_at: string;
+  summary: {
+    title: string | null;
+    billing_month: string | null;
+    due_date: string | null;
+    amount: string | null;
+    flagged: number;
+  } | null;
+}
+
+export interface DocumentPage {
+  items: HistoryEntry[];
+  next_cursor: number | null;
+}
+
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const API_UNREACHABLE = "api_unreachable";
 
@@ -170,6 +189,41 @@ export function uploadDocument(file: File, type: DocumentType): Promise<ApiDocum
 
 export function getDocument(id: number): Promise<ApiDocument> {
   return request(`/api/documents/${id}`);
+}
+
+function readHistoryEntry(value: unknown): HistoryEntry {
+  if (!isObject(value)) throw new ApiError(502);
+  const { id, type, status, created_at, summary } = value;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 ||
+      !isOneOf(["processing", "ready", "failed"], status) || typeof created_at !== "string") {
+    throw new ApiError(502);
+  }
+  const fields = status === "ready" && isObject(summary) ? summary : null;
+  const nullableString = (input: unknown) => typeof input === "string" ? input : null;
+  return {
+    id,
+    type: nullableString(type),
+    status,
+    created_at,
+    summary: fields && {
+      title: nullableString(fields.title),
+      billing_month: nullableString(fields.billing_month),
+      due_date: nullableString(fields.due_date),
+      amount: nullableString(fields.amount),
+      flagged: typeof fields.flagged === "number" && Number.isSafeInteger(fields.flagged) && fields.flagged > 0
+        ? fields.flagged : 0,
+    },
+  };
+}
+
+export async function getDocumentPage(before?: number, signal?: AbortSignal): Promise<DocumentPage> {
+  const query = before === undefined ? "" : `?before_id=${before}`;
+  const { items, next_cursor } = await send(`/api/documents${query}`, { signal });
+  if (!Array.isArray(items) || (next_cursor !== null &&
+      (typeof next_cursor !== "number" || !Number.isSafeInteger(next_cursor) || next_cursor < 1))) {
+    throw new ApiError(502);
+  }
+  return { items: items.map(readHistoryEntry), next_cursor };
 }
 
 export const MAX_QUESTION_CHARS = 500;

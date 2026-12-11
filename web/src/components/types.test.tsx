@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getDocument } from "@/lib/api";
-import { TYPE_FIELDS, type Bill, type DocumentType } from "@/lib/bill";
+import { DOCUMENT_TYPES, TYPE_FIELDS, type Bill, type DocumentType } from "@/lib/bill";
 import { explain } from "@/lib/explain";
 import { proxyQuestion } from "@/lib/proxy";
 import { DocumentView } from "./DocumentView";
@@ -73,7 +73,7 @@ describe("upload", () => {
       const mock = stubFetch({ id: 3 }, 202);
       render(<Upload />);
       if (choice) {
-        fireEvent.change(screen.getByLabelText("Document type"), { target: { value: choice } });
+        fireEvent.click(screen.getByRole("radio", { name: DOCUMENT_TYPES[choice as DocumentType] }));
       }
       await upload();
       const form = mock.mock.calls[0][1]?.body as FormData;
