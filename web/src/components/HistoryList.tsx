@@ -2,10 +2,30 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ApiError, errorMessage, getDocumentPage, type DocumentPage, type HistoryEntry } from "@/lib/api";
-import { DOCUMENT_TYPES, documentType, formatDate, formatMoney } from "@/lib/bill";
+import { ApiError, errorMessage, getDocumentPage, type HistoryEntry } from "@/lib/api";
+import {
+  DOCUMENT_TYPES,
+  documentType,
+  formatDate,
+  formatMoney,
+  type DocumentType,
+} from "@/lib/bill";
 import { DocumentStateBadge } from "./DocumentStateBadge";
 import { DocumentIcon, Icon } from "./Icon";
+
+const TYPES: DocumentType[] = [
+  "electricity_bill",
+  "gas_bill",
+  "rent_agreement",
+  "bank_statement",
+];
+
+const SECTION_TITLES: Record<DocumentType, string> = {
+  electricity_bill: "Electricity bills",
+  gas_bill: "Gas bills",
+  rent_agreement: "Rent agreements",
+  bank_statement: "Bank statements",
+};
 
 function HistoryRow({ entry }: { entry: HistoryEntry }) {
   const { summary } = entry;
@@ -61,46 +81,116 @@ function historyError(error: unknown): string {
   return errorMessage(error);
 }
 
+interface SectionState {
+  items: HistoryEntry[];
+  cursor: number | null;
+  error: string | null;
+  loadingMore: boolean;
+}
+
+function emptySection(): SectionState {
+  return { items: [], cursor: null, error: null, loadingMore: false };
+}
+
+function emptySections(): Record<DocumentType, SectionState> {
+  return {
+    electricity_bill: emptySection(),
+    gas_bill: emptySection(),
+    rent_agreement: emptySection(),
+    bank_statement: emptySection(),
+  };
+}
+
+function documentCount(section: SectionState): string {
+  const count = section.items.length;
+  return `${count}${section.cursor !== null ? "+" : ""} ${count === 1 ? "document" : "documents"}`;
+}
+
+function TryAgain({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="mt-2 text-sm font-semibold text-emerald-900 underline">
+      Try again
+    </button>
+  );
+}
+
 export function HistoryList() {
-  const [page, setPage] = useState<DocumentPage | null>(null);
-  const [initialError, setInitialError] = useState<string | null>(null);
+  const [latest, setLatest] = useState<HistoryEntry[]>([]);
+  const [latestError, setLatestError] = useState<string | null>(null);
+  const [sections, setSections] = useState<Record<DocumentType, SectionState>>(emptySections);
+  const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
 
   useEffect(() => {
     const request = new AbortController();
-    getDocumentPage(undefined, request.signal).then(
-      (result) => { if (!request.signal.aborted) setPage(result); },
-      (error: unknown) => { if (!request.signal.aborted) setInitialError(historyError(error)); },
-    );
+    setLoading(true);
+    setLatestError(null);
+    setSections(emptySections());
+
+    const load = <T,>(promise: Promise<T>, onOk: (value: T) => void, onError: (error: unknown) => void) =>
+      promise.then(
+        (value) => { if (!request.signal.aborted) onOk(value); },
+        (error: unknown) => { if (!request.signal.aborted) onError(error); },
+      );
+
+    Promise.all([
+      load(
+        getDocumentPage({ limit: 2, signal: request.signal }),
+        (page) => setLatest(page.items),
+        (error) => setLatestError(historyError(error)),
+      ),
+      ...TYPES.map((type) => load(
+        getDocumentPage({ type, limit: 5, signal: request.signal }),
+        (page) => setSections((current) => ({
+          ...current,
+          [type]: { ...current[type], items: page.items, cursor: page.next_cursor },
+        })),
+        (error) => setSections((current) => ({
+          ...current,
+          [type]: { ...current[type], error: historyError(error) },
+        })),
+      )),
+    ]).finally(() => {
+      if (!request.signal.aborted) setLoading(false);
+    });
+
     return () => request.abort();
   }, [retry]);
 
-  async function loadMore(before: number) {
-    setLoadingMore(true);
-    setMoreError(null);
+  async function loadMore(type: DocumentType) {
+    const current = sections[type];
+    if (current.cursor === null) return;
+    setSections((state) => ({
+      ...state,
+      [type]: { ...state[type], loadingMore: true, error: null },
+    }));
     try {
-      const next = await getDocumentPage(before);
-      setPage((current) => current && { items: [...current.items, ...next.items], next_cursor: next.next_cursor });
+      const next = await getDocumentPage({ before: current.cursor, type, limit: 5 });
+      setSections((state) => ({
+        ...state,
+        [type]: {
+          items: [...state[type].items, ...next.items],
+          cursor: next.next_cursor,
+          error: null,
+          loadingMore: false,
+        },
+      }));
     } catch (error) {
-      setMoreError(historyError(error));
-    } finally {
-      setLoadingMore(false);
+      setSections((state) => ({
+        ...state,
+        [type]: { ...state[type], loadingMore: false, error: historyError(error) },
+      }));
     }
   }
 
-  if (initialError) {
-    return (
-      <div className="surface p-6">
-        <p role="alert" className="text-red-900">{initialError}</p>
-        <button type="button" onClick={() => { setInitialError(null); setRetry(retry + 1); }}
-          className="mt-3 font-semibold text-emerald-900 underline">Try again</button>
-      </div>
-    );
-  }
-  if (!page) return <p role="status" className="surface p-6 text-stone-600">Loading history…</p>;
-  if (!page.items.length) {
+  if (loading) return <p role="status" className="surface p-6 text-stone-600">Loading history…</p>;
+
+  const latestType = latest.length ? documentType(latest[0].type) : null;
+  const ordered = latestType ? [latestType, ...TYPES.filter((type) => type !== latestType)] : TYPES;
+  const visible = ordered.filter((type) => sections[type].items.length > 0 || sections[type].error);
+  const allFailed = latestError !== null && TYPES.every((type) => sections[type].error !== null);
+
+  if (!latest.length && !visible.length && !allFailed) {
     return (
       <div className="surface grid justify-items-center gap-3 p-8 text-center">
         <span className="grid size-11 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
@@ -111,21 +201,71 @@ export function HistoryList() {
       </div>
     );
   }
-  const cursor = page.next_cursor;
+
+  if (allFailed) {
+    return (
+      <div className="surface p-6">
+        <p role="alert" className="text-red-900">{latestError}</p>
+        <TryAgain onClick={() => setRetry(retry + 1)} />
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      <ul aria-label="Uploaded documents" className="surface divide-y divide-stone-200 px-1">
-        {page.items.map((item) => <HistoryRow key={item.id} entry={item} />)}
-      </ul>
-      {moreError && <p role="alert" className="text-center text-sm text-red-900">{moreError}</p>}
-      {cursor !== null && (
-        <div className="text-center">
-          <button type="button" disabled={loadingMore} onClick={() => void loadMore(cursor)}
-            className="rounded-lg border border-emerald-800 bg-white px-5 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-60">
-            {loadingMore ? "Loading…" : "Load more"}
-          </button>
-        </div>
+    <div className="space-y-6">
+      {(latest.length > 0 || latestError) && (
+        <section aria-labelledby="latest-heading">
+          <div className="mb-3 flex items-baseline justify-between gap-3">
+            <h2 id="latest-heading" className="text-xl font-bold text-emerald-950">Latest</h2>
+            <span className="text-xs font-medium text-stone-600">Newest uploads</span>
+          </div>
+          {latestError ? (
+            <div className="surface p-6">
+              <p role="alert" className="text-red-900">{latestError}</p>
+              <TryAgain onClick={() => setRetry(retry + 1)} />
+            </div>
+          ) : (
+            <ul aria-label="Latest documents" className="surface divide-y divide-stone-200 px-1">
+              {latest.map((item) => <HistoryRow key={item.id} entry={item} />)}
+            </ul>
+          )}
+        </section>
       )}
+
+      {visible.map((type) => {
+        const section = sections[type];
+        return (
+          <section key={type} aria-labelledby={`${type}-heading`} className="border-t border-stone-200 pt-6">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 id={`${type}-heading`} className="flex items-center gap-2 text-xl font-bold text-emerald-950">
+                <span className="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-800">
+                  <DocumentIcon type={type} />
+                </span>
+                {SECTION_TITLES[type]}
+              </h2>
+              <span className="shrink-0 text-xs font-medium text-stone-600">{documentCount(section)}</span>
+            </div>
+            {section.error ? (
+              <div className="surface p-6">
+                <p role="alert" className="text-red-900">{section.error}</p>
+                <TryAgain onClick={() => setRetry(retry + 1)} />
+              </div>
+            ) : (
+              <ul aria-label={SECTION_TITLES[type]} className="surface divide-y divide-stone-200 px-1">
+                {section.items.map((item) => <HistoryRow key={item.id} entry={item} />)}
+              </ul>
+            )}
+            {section.cursor !== null && !section.error && (
+              <div className="mt-3 text-center">
+                <button type="button" disabled={section.loadingMore} onClick={() => void loadMore(type)}
+                  className="rounded-lg border border-emerald-800 bg-white px-5 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-60">
+                  {section.loadingMore ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

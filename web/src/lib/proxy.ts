@@ -3,6 +3,7 @@
  * never calls it directly.
  */
 import { API_UNREACHABLE, MAX_UPLOAD_BYTES } from "./api";
+import { DOCUMENT_TYPES } from "./bill";
 
 const MULTIPART_OVERHEAD = 64 * 1024;
 
@@ -67,10 +68,10 @@ export async function proxyDocument(id: string): Promise<Response> {
 export function proxyDocumentPage(request: Request): Promise<Response> {
   const input = new URL(request.url).searchParams;
   const query = new URLSearchParams();
-  for (const name of ["limit", "before_id"]) {
+  for (const name of ["limit", "before_id", "type"]) {
     const value = input.get(name);
     if (value === null) continue;
-    if (!/^\d{1,19}$/.test(value)) {
+    if (name === "type" ? !Object.hasOwn(DOCUMENT_TYPES, value) : !/^\d{1,19}$/.test(value)) {
       return Promise.resolve(reply(422, "Invalid history page"));
     }
     query.set(name, value);

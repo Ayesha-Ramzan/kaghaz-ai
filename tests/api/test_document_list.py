@@ -89,6 +89,23 @@ def test_bad_paging_values(client, params):
     assert client.get("/documents", params=params).status_code == 422
 
 
+def test_filters_by_document_type_and_pages_within_it(settings, client):
+    electricity = [add(settings) for _ in range(3)]
+    add(settings, "gas_bill")
+    add(settings, "bank_statement")
+    first = page(client, type="electricity_bill", limit=2)
+    assert [i["id"] for i in first["items"]] == list(reversed(electricity))[:2]
+    assert first["next_cursor"] == electricity[1]
+    second = page(client, type="electricity_bill", limit=2, before_id=first["next_cursor"])
+    assert [i["id"] for i in second["items"]] == [electricity[0]]
+    assert second["next_cursor"] is None
+    assert [i["type"] for i in page(client, type="gas_bill")["items"]] == ["gas_bill"]
+
+
+def test_unknown_type_is_rejected(client):
+    assert client.get("/documents", params={"type": "water_bill"}).status_code == 422
+
+
 @pytest.mark.parametrize("document_type", ["electricity_bill", "gas_bill"])
 def test_bill_summary(settings, client, document_type):
     findings = [{"status": s} for s in ("flagged", "ok", "unsure", "flagged")]

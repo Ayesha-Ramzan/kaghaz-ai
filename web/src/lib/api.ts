@@ -216,8 +216,26 @@ function readHistoryEntry(value: unknown): HistoryEntry {
   };
 }
 
-export async function getDocumentPage(before?: number, signal?: AbortSignal): Promise<DocumentPage> {
-  const query = before === undefined ? "" : `?before_id=${before}`;
+export interface DocumentPageQuery {
+  before?: number;
+  type?: DocumentType;
+  /** 1-100; the API defaults to 20. */
+  limit?: number;
+  signal?: AbortSignal;
+}
+
+export async function getDocumentPage({
+  before,
+  type,
+  limit,
+  signal,
+}: DocumentPageQuery = {}): Promise<DocumentPage> {
+  const params = new URLSearchParams();
+  if (before !== undefined) params.set("before_id", String(before));
+  if (type !== undefined) params.set("type", type);
+  if (limit !== undefined) params.set("limit", String(limit));
+  const search = params.toString();
+  const query = search ? `?${search}` : "";
   const { items, next_cursor } = await send(`/api/documents${query}`, { signal });
   if (!Array.isArray(items) || (next_cursor !== null &&
       (typeof next_cursor !== "number" || !Number.isSafeInteger(next_cursor) || next_cursor < 1))) {

@@ -86,9 +86,23 @@ describe("proxy", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("forwards a History type filter and page size", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://api:8000");
+    const mock = stubFetch(async () => Response.json({ items: [], next_cursor: null }));
+    await proxyDocumentPage(new Request("http://localhost/api/documents?type=gas_bill&limit=5"));
+    expect(mock.mock.calls[0][0]).toBe("http://api:8000/documents?limit=5&type=gas_bill");
+  });
+
   it("rejects a malformed History cursor before forwarding", async () => {
     const mock = stubFetch(async () => Response.json({}));
     const response = await proxyDocumentPage(new Request("http://localhost/api/documents?before_id=x"));
+    expect(response.status).toBe(422);
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unknown History type before forwarding", async () => {
+    const mock = stubFetch(async () => Response.json({}));
+    const response = await proxyDocumentPage(new Request("http://localhost/api/documents?type=water_bill"));
     expect(response.status).toBe(422);
     expect(mock).not.toHaveBeenCalled();
   });
