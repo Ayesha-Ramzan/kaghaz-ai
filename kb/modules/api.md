@@ -9,6 +9,7 @@ updated: 2026-12-11
 - `kaghaz/config.py`: `Settings` (env + `.env`), `get_settings()`.
 - `kaghaz/api/main.py`: `create_app()`, routes, bearer auth, body-size limit, `finish_ingest` (background: OCR wait, then `extract_document` and `run_checks`; resumed at startup).
 - `kaghaz/api/gas_history.py`: picks the earlier gas bill for the `previous_month` finding. `kaghaz/api/paperless_sync.py`: optional custom field copy.
+- `kaghaz/api/summary.py`: the history list's per-document summary.
 - `kaghaz/paperless/client.py`: `PaperlessClient` (REST API v10) and typed errors.
 - `kaghaz/db/`: `Document` and `Reminder` models, `make_sessionmaker()`.
 - `kaghaz/reminders/`: `planner.py` (pure: send dates, message text, `KARACHI`), `service.py` (`plan_new_documents`, `send_due_reminders`, `run_tick`, `reminder_loop`), `notifier.py` (`Notifier` interface, `DiscordNotifier`, typed errors, log redaction).
@@ -28,9 +29,19 @@ All routes except `/health` need `Authorization: Bearer <KAGHAZ_API_TOKEN>`. The
 |---|---|---|
 | `GET /health` | 200 `{"status":"ok"}` | |
 | `POST /documents` (multipart: `file` pdf, jpg, png, max 10 MiB; optional `document_type`) | 202 Document | 401, 411, 413, 415, 422 (no `file`, unknown or unsupported type), 502 (Paperless), 503 (token unset) |
+| `GET /documents` (query `limit` 1-100, default 20; `before_id`) | 200 `{"items": [Row], "next_cursor": 12}`, newest first | 401, 422, 503 |
 | `GET /documents/{id}` | 200 Document | 401, 404, 503 |
 | `POST /documents/{id}/questions` (JSON `{"question": "..."}`, 1-500 characters, not blank) | 200 `{"found": true, "answer": "...", "quotes": ["..."]}` | 401, 404, 409 (not a ready rent agreement), 422, 502 (Paperless or LLM), 503 |
 | `GET /reminders` | 200 list of Reminder, by `send_on` then `id` | 401, 503 |
+
+History list: pass `next_cursor` back as `before_id`; null means no older rows. Row:
+```json
+{"id": 13, "type": "electricity_bill", "status": "ready", "error": null, "created_at": "2026-12-09T10:00:00Z",
+ "summary": {"title": "LESCO", "billing_month": "2026-11-01", "due_date": "2026-12-15", "amount": "12345.50", "flagged": 1}}
+```
+- `summary` is null unless `ready`. Its five keys are always present; each value is null when not read with evidence or not applicable. `flagged` counts findings with status `flagged`.
+- Bills: company, billing month, due date, amount within the due date. Rent: title `"Rent agreement"`, `due_date` = lease end, `amount` = monthly rent. Bank: bank name, `billing_month` = statement start date (any day of the month), `amount` = closing balance (negative = overdrawn).
+- `title` is cut to 40 characters and runs of 5 or more digits are removed. No names of people or account numbers are listed.
 
 Questions: the answer is simple Urdu, quotes are the agreement's own words; `found: false` has the answer `"not found in the agreement"` and no quotes. Nothing is stored or logged.
 
