@@ -22,25 +22,32 @@ const TYPES: Record<DocumentType, { noun: string; as: string }> = {
 
 /** What the API says about one real document. Never shows sample values. */
 export function DocumentView({ document }: { document: ApiDocument | null }) {
-  if (!document || document.status === "processing") return <p>Reading your document…</p>;
+  if (!document) return <p>Reading your document…</p>;
   const type = documentType(document.type);
+  const summary = type && <DocumentSummary bill={document.fields} type={type} status={document.status} />;
+  if (document.status === "processing") {
+    return <div className="space-y-3">{summary}<p>Reading your document…</p></div>;
+  }
   if (document.status === "failed") {
     return (
-      <p className="text-red-800">
-        {document.error === "extract_failed" && type
-          ? `This document could not be read as ${TYPES[type].as}.`
-          : (FAILURES[document.error ?? ""] ?? "This document could not be processed.")}
-      </p>
+      <div className="space-y-3">
+        {summary}
+        <p className="text-red-800">
+          {document.error === "extract_failed" && type
+            ? `This document could not be read as ${TYPES[type].as}.`
+            : (FAILURES[document.error ?? ""] ?? "This document could not be processed.")}
+        </p>
+      </div>
     );
   }
   if (!type) return <p>This kind of document cannot be shown yet.</p>;
   const { noun } = TYPES[type];
   if (!document.fields) {
-    return <p>Your document is saved, but it has no {noun} details.</p>;
+    return <div className="space-y-3">{summary}<p>Your document is saved, but it has no {noun} details.</p></div>;
   }
   return (
     <div className="space-y-4">
-      <DocumentSummary bill={document.fields} type={type} />
+      {summary}
       {document.skipped_pages > 0 && (
         <p role="alert" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-950">
           <strong>Some pages were not read.</strong> {document.skipped_pages} page

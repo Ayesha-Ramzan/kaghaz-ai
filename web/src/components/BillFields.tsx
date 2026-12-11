@@ -7,6 +7,8 @@ import {
   type BillFieldName,
   type DocumentType,
 } from "@/lib/bill";
+import type { DocumentStatus } from "@/lib/api";
+import { DocumentStateBadge } from "./DocumentStateBadge";
 import { DocumentIcon } from "./Icon";
 
 const PROMINENT: Record<DocumentType, BillFieldName[]> = {
@@ -34,23 +36,34 @@ function Value({ bill, name, big }: { bill: Bill; name: BillFieldName; big?: boo
   );
 }
 
-export function DocumentSummary({ bill, type }: { bill: Bill; type: DocumentType }) {
+export function DocumentSummary({ bill, type, status = "ready" }: {
+  bill: Bill | null;
+  type: DocumentType;
+  status?: DocumentStatus;
+}) {
+  const provider = type === "bank_statement" ? bill?.bank_name : bill?.company;
+  const label = DOCUMENT_TYPES[type];
+  const title = provider?.evidence && provider.value ? provider.value : label;
   return (
     <section className="surface overflow-hidden" aria-label="Document summary">
       <div className="flex items-center gap-3 bg-emerald-950 px-4 py-4 text-white sm:px-6">
-        <span className="grid size-10 place-items-center rounded-xl bg-white/15">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15">
           <DocumentIcon type={type} />
         </span>
-        <h2 className="text-lg font-semibold">{DOCUMENT_TYPES[type]}</h2>
+        <div className="min-w-0 flex-1">
+          {title !== label && <p className="text-xs text-emerald-100">{label}</p>}
+          <h2 className="break-words text-lg font-semibold">{title}</h2>
+        </div>
+        <DocumentStateBadge status={status} />
       </div>
-      <dl className="grid grid-cols-2 divide-x divide-stone-200">
+      {bill && <dl className="grid grid-cols-2 divide-x divide-stone-200">
         {PROMINENT[type].map((name) => (
           <div key={name} className="min-w-0 space-y-1 p-4 sm:p-6">
             <dt className="text-xs font-semibold text-stone-600">{FIELD_LABELS[name]}</dt>
             <dd className="text-emerald-950"><Value bill={bill} name={name} big /></dd>
           </div>
         ))}
-      </dl>
+      </dl>}
     </section>
   );
 }

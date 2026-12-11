@@ -4,13 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ApiError, errorMessage, getDocumentPage, type DocumentPage, type HistoryEntry } from "@/lib/api";
 import { DOCUMENT_TYPES, documentType, formatDate, formatMoney } from "@/lib/bill";
+import { DocumentStateBadge } from "./DocumentStateBadge";
 import { DocumentIcon, Icon } from "./Icon";
-
-const STATUS = {
-  processing: { label: "Processing", color: "bg-sky-50 text-sky-900" },
-  ready: { label: "Ready", color: "bg-emerald-50 text-emerald-900" },
-  failed: { label: "Failed", color: "bg-red-50 text-red-900" },
-};
 
 function HistoryRow({ entry }: { entry: HistoryEntry }) {
   const { summary } = entry;
@@ -25,7 +20,6 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
     summary?.billing_month && `${monthLabel} ${formatDate(summary.billing_month, { monthOnly: true })}`,
     summary?.due_date && `${dateLabel} ${formatDate(summary.due_date)}`,
   ].filter(Boolean);
-  const status = STATUS[entry.status];
 
   return (
     <li>
@@ -42,7 +36,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
           {dates.length ? dates.join(" · ") : `Uploaded ${formatDate(entry.created_at.slice(0, 10))}`}
         </span>
         <span className="col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-1.5 sm:col-start-3 sm:row-start-2 sm:justify-end">
-          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${status.color}`}>{status.label}</span>
+          <DocumentStateBadge status={entry.status} />
           {!!summary?.flagged && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950">
               Please check

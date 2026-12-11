@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+:root {
+  --page-bg: #f7f7f1;
+  --surface-border: #e3e3d9;
+  --surface-radius: 1.25rem;
+  --surface-shadow: 0 2px 5px #1c271408;
+}
+
 .site-width {
   width: min(100% - 2rem, 60rem);
   margin-inline: auto;
@@ -12,10 +19,10 @@
 }
 
 .surface {
-  border: 1px solid #e3e3d9;
-  border-radius: 1.25rem;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--surface-radius);
   background: white;
-  box-shadow: 0 2px 5px #1c271408;
+  box-shadow: var(--surface-shadow);
 }
 
 :where(a, button, input):focus-visible {
