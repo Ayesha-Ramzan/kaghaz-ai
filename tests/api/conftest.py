@@ -98,8 +98,8 @@ def settings(tmp_path):
         kaghaz_api_token="api-token",
         database_url=url,
         # Pinned so a developer's exported variables cannot change what tests do.
-        anthropic_api_key="",
-        kaghaz_model="claude-sonnet-5-5",
+        gemini_api_key="",
+        kaghaz_model="gemini-3.8-flash",
         paperless_due_date_field_id=None,
         paperless_amount_field_id=None,
         paperless_type_field_id=None,

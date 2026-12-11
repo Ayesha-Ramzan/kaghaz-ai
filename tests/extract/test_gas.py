@@ -107,7 +107,7 @@ def test_gas_wire_to_bill():
     assert bill.amount_within_due_date.value == Decimal("4052.00")
     assert bill.energy_mmbtu.value == Decimal("2.5")
     assert bill.meter_rent.not_printed
-    assert client.calls[0]["messages"][0]["content"][-1]["text"] == PROMPT
+    assert client.calls[0]["parts"][-1]["text"] == PROMPT
 
 
 def test_gas_conversion_applies_the_evidence_rules():

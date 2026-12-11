@@ -12,8 +12,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-import anthropic
-
 from evals.labels import (
     DATA_DIRS,
     TYPES_BY_DOCUMENT,
@@ -34,6 +32,7 @@ from evals.live import (
 )
 from evals.score import Report, score
 from kaghaz.extract import extract_document
+from kaghaz.llm import GeminiClient
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -144,7 +143,7 @@ def format_live_section(labels: Sequence[Label], live: LiveResult) -> str:
 
 
 def _default_extractor(key: str, model: str, doc_type: str) -> Extractor:
-    client = anthropic.Anthropic(api_key=key)
+    client = GeminiClient(api_key=key)
     return lambda image, ocr: extract_document(
         image, "image/png", ocr, client=client, model=model, document_type=doc_type
     )
@@ -171,7 +170,7 @@ def run_live_report(args: argparse.Namespace, extractor: Extractor | None, cache
         if pending and not key:
             print(
                 f"--live needs {len(pending)} LLM call(s) but no API key is configured: "
-                "set ANTHROPIC_API_KEY (or anthropic_api_key in .env).",
+                "set GEMINI_API_KEY (or gemini_api_key in .env).",
                 file=sys.stderr,
             )
             return 2

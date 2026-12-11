@@ -28,7 +28,7 @@ about how well real bills are read.
   the image hash, the model, the extraction prompt and the OCR text. A rerun with an unchanged
   setup makes no LLM call; CI never runs `--live` and needs no key.
 - The model is `--model`, else `KAGHAZ_MODEL`, else the project default, and is named in the
-  report. A key comes from `ANTHROPIC_API_KEY` or `.env`; without one, `--live` exits with
+  report. A key comes from `GEMINI_API_KEY` or `.env`; without one, `--live` exits with
   code 2 unless every bill is already cached.
 - Dataset check first: `--live` refuses to send any image that is not synthetic or redacted.
 - A bill whose extraction fails (LLM or render error) scores zero on every field and is listed

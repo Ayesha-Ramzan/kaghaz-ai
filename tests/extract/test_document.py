@@ -9,9 +9,9 @@ from kaghaz.extract import RenderError, extract_document
 
 
 def sent(client):
-    content = client.calls[0]["messages"][0]["content"]
-    images = [b for b in content if b["type"] == "image"]
-    texts = [b["text"] for b in content if b["type"] == "text"]
+    content = client.calls[0]["parts"]
+    images = [b for b in content if "inlineData" in b]
+    texts = [b["text"] for b in content if "text" in b]
     return images, texts
 
 
@@ -24,7 +24,7 @@ def test_pdf_pages_and_ocr_text_reach_the_model(wire):
     assert result.skipped == 0
     images, texts = sent(client)
     assert len(images) == 2
-    assert all(i["source"]["media_type"] == "image/png" for i in images)
+    assert all(i["inlineData"]["mimeType"] == "image/png" for i in images)
     assert any("OCR-TEXT-MARKER" in t for t in texts)
     assert bill.company.value == "LESCO"
     assert bill.company.evidence.page == 1
@@ -51,7 +51,7 @@ def test_images_go_in_as_one_page(wire, fmt, content_type):
     assert result.skipped == 0
     images, _ = sent(client)
     assert len(images) == 1
-    assert base64.b64decode(images[0]["source"]["data"]).startswith(b"\x89PNG")
+    assert base64.b64decode(images[0]["inlineData"]["data"]).startswith(b"\x89PNG")
 
 
 @pytest.mark.parametrize("content_type", ["text/plain", "image/gif", "application/octet-stream", ""])

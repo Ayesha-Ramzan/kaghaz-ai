@@ -30,7 +30,7 @@ updated: 2026-12-11
 - `RentAgreement`: landlord, tenant, rent_amount, rent_payment_day (whole 1-31), start_date, end_date, deposit, increase_clause, notice_clause, renewal_clause. `BankStatement`: bank_name, start_date, end_date, opening_balance, closing_balance (signed: CR positive, DR negative), total_debits, total_credits, total_fees (magnitudes). Neither accepts `not_printed`.
 - `kaghaz.extract.answer_question(ocr_text, question, *, client=None, model=None) -> RentAnswer {found, answer, quotes}`. When unsupported: `found=False`, `answer=NOT_FOUND` ("not found in the agreement"), no quotes. Raises `ValueError` (question over 500 characters) or `LLMError`. Answers are in simple Urdu; quotes are in the agreement's own words.
 - `run_checks(result.bill, debits=result.debits)` for bank statements: `statement_balance`, `statement_fees`, then one `recurring_payment` (info) per payee. **The api must pass `debits`**, or fees and recurring payments are `unsure`. A rent agreement returns `[]`.
-- Config: `KAGHAZ_MODEL` (default `claude-sonnet-5-5`) and the SDK's usual credentials.
+- Config: `KAGHAZ_MODEL` (default `gemini-3.8-flash`) and `GEMINI_API_KEY`.
 
 - `kaghaz.checks.run_checks(bill: ElectricityBill | GasBill) -> list[Finding]`: dispatches on the bill type. Gas order: `components_sum` (gas_charges, fixed_charges, gst, meter_rent, arrears; a mismatch is `warning`/`medium`), `late_surcharge` (after minus within against the printed line; the broad band when that line is not printed), `arrears_present`.
 - `kaghaz.checks.compare_with_previous(bill: GasBill, previous: GasBill, *, previous_id: int) -> Finding` (code `previous_month`): pure; **the api picks and loads the earlier bill**. `unsure` if the account cannot be identified (company not recognisably SNGPL/SSGC, or a consumer number that is masked or has under 6 digits) or differs (no values copied either way), months are not consecutive, or a value is unreadable. Never `flagged`; a rise of `RISE_WORTH_SHOWING_PCT` (50) or more in MMBTU or amount is `unsure` with the figures, since gas use is seasonal. Evidence from the earlier bill carries `document_id` (the key is omitted otherwise).
@@ -42,7 +42,7 @@ updated: 2026-12-11
 
 ## Gotchas
 - Structured output allows at most 16 union-typed parameters, so the wire schema is all-required strings with empty meaning absent.
-- `claude-sonnet-5-5` rejects forced `tool_choice`; use `output_config.format`.
+- Gemini returns structured JSON, which is validated locally with Pydantic.
 - A value is dropped (with a reason) unless its quote shows it. `evidence` may be set while `value` is `None`.
 - pdfium (`pypdfium2`) is a native, non-thread-safe library parsing untrusted files in-process; `render_pdf` holds a lock. A page's scale is capped before rendering so a huge declared page size cannot exhaust memory.
 - Phone photos carry an EXIF rotation flag; `normalize_image` applies it, or the page is read sideways.

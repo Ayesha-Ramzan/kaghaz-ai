@@ -24,7 +24,7 @@ python3.12 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
 ```
 
-Sign in to Paperless at `http://localhost:8010` and put its API token in `PAPERLESS_TOKEN` in `.env`. Set `ANTHROPIC_API_KEY` and use `KAGHAZ_MODEL` to select a model available to your account. Generate a separate token with `openssl rand -hex 32` and put the same value in `KAGHAZ_API_TOKEN` in both environment files.
+Sign in to Paperless at `http://localhost:8010` and put its API token in `PAPERLESS_TOKEN` in `.env`. Set `GEMINI_API_KEY` with a [Google AI Studio key](https://aistudio.google.com/apikey). The default model is `gemini-3.8-flash`. Set `KAGHAZ_MODEL` to another Gemini model with image input and structured output if needed. Generate a separate token with `openssl rand -hex 32` and put the same value in `KAGHAZ_API_TOKEN` in both environment files.
 
 ```sh
 .venv/bin/alembic -c migrations/alembic.ini upgrade head
@@ -38,11 +38,11 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-Open `http://localhost:3000`. The sample bill is available without an API key. Real uploads accept PDF, JPG and PNG. The web server uses a shared API token for a single-user local install. Keep it on loopback or put it behind access control. Uploaded files are stored in Paperless, and the extraction provider receives the document images and OCR text.
+Open `http://localhost:3000`. The sample bill is available without an API key. Real uploads accept PDF, JPG and PNG. The web server uses a shared API token for a single-user local install. Keep it on loopback or put it behind access control. Uploaded files are stored in Paperless, and Gemini receives the document images and OCR text.
 
 ### Optional integrations
 
-- Set `DISCORD_WEBHOOK_URL` in `.env` for a private Discord channel. Reminders can include the company, bill month, due date and amount. By default they are scheduled for 09:00 Asia/Karachi three days before the due date and on the due date. Rent reminders require a printed monthly payment day and lease dates. The renewal reminder uses the lease end date. The bearer-protected `GET /reminders` lists the schedule and sent status. Keep the API running for delivery.
+- Create a webhook in a private Discord channel under **Edit Channel → Integrations → Webhooks**, then copy its URL into `DISCORD_WEBHOOK_URL` in `.env`. Reminders can include the company, bill month, due date and amount. By default they are scheduled for 09:00 Asia/Karachi three days before the due date and on the due date. Rent reminders require a printed monthly payment day and lease dates. The renewal reminder uses the lease end date. The bearer-protected `GET /reminders` lists the schedule and sent status. Keep the API running for delivery.
 - To copy results to Paperless, create custom fields of type Date (due date), Monetary (amount) and Text (document type). Set their IDs in `PAPERLESS_DUE_DATE_FIELD_ID`, `PAPERLESS_AMOUNT_FIELD_ID` and `PAPERLESS_TYPE_FIELD_ID` as needed. Give the Paperless API token permission to edit the document.
 
 ## Verification and roadmap

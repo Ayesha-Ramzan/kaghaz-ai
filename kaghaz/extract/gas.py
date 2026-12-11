@@ -2,10 +2,8 @@
 
 from collections.abc import Sequence
 
-import anthropic
-
 from kaghaz.extract.wire import build_fields, wire_model
-from kaghaz.llm import extract_structured
+from kaghaz.llm import GeminiClient, extract_structured
 from kaghaz.schemas.gas import GAS_NOT_PRINTABLE_OK, GasBill
 
 WireGasBill = wire_model(GasBill)
@@ -59,7 +57,7 @@ def extract_gas(
     images: Sequence[bytes],
     ocr_text: str,
     *,
-    client: anthropic.Anthropic | None = None,
+    client: GeminiClient | None = None,
     model: str | None = None,
 ) -> GasBill:
     """Read a gas bill. Raises kaghaz.llm.LLMError if the LLM step fails."""

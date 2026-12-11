@@ -3,11 +3,10 @@
 import re
 from collections.abc import Sequence
 
-import anthropic
 from pydantic import BaseModel, ConfigDict
 
 from kaghaz.extract.wire import WireField, build_fields, wire_model
-from kaghaz.llm import extract_structured
+from kaghaz.llm import GeminiClient, extract_structured
 from kaghaz.schemas.electricity import BillDate
 from kaghaz.schemas.fields import Field
 from kaghaz.schemas.household import BankStatement, Debit, Magnitude, RentAgreement
@@ -96,7 +95,7 @@ def extract_rent(
     images: Sequence[bytes],
     ocr_text: str,
     *,
-    client: anthropic.Anthropic | None = None,
+    client: GeminiClient | None = None,
     model: str | None = None,
 ) -> RentAgreement:
     if not images:
@@ -130,7 +129,7 @@ def extract_bank(
     images: Sequence[bytes],
     ocr_text: str,
     *,
-    client: anthropic.Anthropic | None = None,
+    client: GeminiClient | None = None,
     model: str | None = None,
 ) -> tuple[BankStatement, tuple[Debit, ...]]:
     if not images:

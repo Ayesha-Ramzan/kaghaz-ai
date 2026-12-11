@@ -6,7 +6,6 @@ in a gitignored folder and is never printed or committed.
 
 import hashlib
 import json
-import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -16,12 +15,12 @@ from pathlib import Path
 
 from evals.labels import NOT_PRINTED, TYPES_BY_DOCUMENT, Label
 from kaghaz.checks import MONEY_TOLERANCE, Finding, run_checks
-from kaghaz.config import get_settings
+from kaghaz.config import DEFAULT_MODEL, get_settings
 from kaghaz.extract import DocumentExtraction, NoFieldsRead, RenderError
 from kaghaz.extract.electricity import PROMPT
 from kaghaz.extract.gas import PROMPT as GAS_PROMPT
 from kaghaz.extract.household import BANK_PROMPT, RENT_PROMPT
-from kaghaz.llm import DEFAULT_MODEL, LLMError
+from kaghaz.llm import LLMError
 from kaghaz.schemas.electricity import ElectricityBill
 from kaghaz.schemas.gas import GasBill
 from kaghaz.schemas.household import BankStatement, Debit, RentAgreement
@@ -57,18 +56,15 @@ _COMPONENTS = {
 
 def resolve_model(override: str | None = None) -> str:
     # Same order as kaghaz.llm, so the report names the model that really ran.
-    return override or os.environ.get("KAGHAZ_MODEL") or DEFAULT_MODEL
+    return override or get_settings().kaghaz_model or DEFAULT_MODEL
 
 
 def api_key() -> str | None:
     """The configured key, or None. Never printed."""
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        try:
-            key = get_settings().anthropic_api_key.get_secret_value()
-        except Exception:  # noqa: BLE001 - a broken .env must not leak its contents
-            return None
-    return key or None
+    try:
+        return get_settings().gemini_api_key.get_secret_value() or None
+    except Exception:  # noqa: BLE001 - a broken .env must not leak its contents.
+        return None
 
 
 def read_ocr(label: Label, dirs: Sequence[Path]) -> str:

@@ -6,10 +6,8 @@ happen in `kaghaz.extract.wire`, so they are deterministic and testable.
 
 from collections.abc import Sequence
 
-import anthropic
-
 from kaghaz.extract.wire import build_fields, money_fields, wire_model
-from kaghaz.llm import extract_structured
+from kaghaz.llm import GeminiClient, extract_structured
 from kaghaz.schemas.electricity import NOT_PRINTABLE_OK, ElectricityBill
 
 WireElectricityBill = wire_model(ElectricityBill)
@@ -63,7 +61,7 @@ def extract_electricity(
     images: Sequence[bytes],
     ocr_text: str,
     *,
-    client: anthropic.Anthropic | None = None,
+    client: GeminiClient | None = None,
     model: str | None = None,
 ) -> ElectricityBill:
     """Read an electricity bill. Raises kaghaz.llm.LLMError if the LLM step fails."""
