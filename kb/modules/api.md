@@ -41,7 +41,7 @@ History list: pass `next_cursor` back as `before_id`; null means no older rows. 
 ```
 - `summary` is null unless `ready`. Its five keys are always present; each value is null when not read with evidence or not applicable. `flagged` counts findings with status `flagged`.
 - Bills: company, billing month, due date, amount within the due date. Rent: title `"Rent agreement"`, `due_date` = lease end, `amount` = monthly rent. Bank: bank name, `billing_month` = statement start date (any day of the month), `amount` = closing balance (negative = overdrawn).
-- `title` is cut to 40 characters and runs of 5 or more digits are removed. No names of people or account numbers are listed.
+- Company and bank titles come from a list of recognized providers. For unrecognized titles the client shows the document type. The API returns ISO dates and decimal amounts with evidence, and leaves unrecognized values null.
 
 Questions: the answer is simple Urdu, quotes are the agreement's own words; `found: false` has the answer `"not found in the agreement"` and no quotes. Nothing is stored or logged.
 

@@ -21,7 +21,7 @@ PRIVATE = {
     "tenant": present("SYNTHTENANT 35202-1234567-1"),
 }
 BILL = PRIVATE | {
-    "company": present("SYNTHCO"),
+    "company": present("LESCO"),
     "billing_month": present("2027-01-01"),
     "due_date": present("2027-01-25"),
     "amount_within_due_date": present("1234.50"),
@@ -92,12 +92,13 @@ def test_bad_paging_values(client, params):
 @pytest.mark.parametrize("document_type", ["electricity_bill", "gas_bill"])
 def test_bill_summary(settings, client, document_type):
     findings = [{"status": s} for s in ("flagged", "ok", "unsure", "flagged")]
-    add(settings, document_type, findings=findings)
+    provider = "LESCO" if document_type == "electricity_bill" else "SNGPL"
+    add(settings, document_type, fields=BILL | {"company": present(provider)}, findings=findings)
     (item,) = page(client)["items"]
     assert set(item) == {"id", "type", "status", "error", "created_at", "summary"}
     assert item["created_at"].endswith("Z")
     assert item["summary"] == {
-        "title": "SYNTHCO",
+        "title": provider,
         "billing_month": "2027-01-01",
         "due_date": "2027-01-25",
         "amount": "1234.50",
@@ -119,13 +120,13 @@ def test_rent_summary(settings, client):
 
 def test_bank_summary(settings, client):
     fields = {
-        "bank_name": present("SYNTHBANK A/C 0123-4567890123"),
+        "bank_name": present("Habib Bank Limited"),
         "start_date": present("2027-01-01"),
         "closing_balance": present("-500.00"),
     }
     add(settings, "bank_statement", fields)
     assert only_summary(client) == {
-        "title": "SYNTHBANK A/C",
+        "title": "HBL",
         "billing_month": "2027-01-01",
         "due_date": None,
         "amount": "-500.00",
@@ -153,9 +154,10 @@ def test_not_ready_rows_have_no_summary(settings, client, status, error):
 
 def test_no_names_or_numbers_in_the_list_and_nothing_logged(settings, client, caplog):
     caplog.set_level(logging.DEBUG, logger="kaghaz")
-    add(settings)
+    add(settings, fields=BILL | {"company": present("SYNTHHOLDER 0123-456789")})
     add(settings, "rent_agreement", PRIVATE)
+    add(settings, "bank_statement", {"bank_name": present("SYNTHBANK A/C 0123-4567890123")})
     body = client.get("/documents").text
-    for secret in ("SYNTHLANDLORD", "SYNTHTENANT", "4556677", "6554433", "35202", "quote"):
+    for secret in ("SYNTHHOLDER", "SYNTHBANK", "456789", "SYNTHLANDLORD", "SYNTHTENANT", "4556677", "6554433", "35202", "quote"):
         assert secret not in body
     assert not [r for r in caplog.records if r.name.startswith("kaghaz")]
