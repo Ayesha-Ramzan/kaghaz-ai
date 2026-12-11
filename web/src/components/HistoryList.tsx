@@ -1,17 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ApiError, errorMessage, getDocumentPage, type HistoryEntry } from "@/lib/api";
+import { useEffect, useState, type ReactNode } from "react";
+import { ApiError, errorKey, getDocumentPage, type HistoryEntry } from "@/lib/api";
 import {
-  DOCUMENT_TYPES,
   documentType,
   formatDate,
   formatMoney,
   type DocumentType,
 } from "@/lib/bill";
+import { sectionLabel, typeLabel, type MessageKey } from "@/lib/i18n";
 import { DocumentStateBadge } from "./DocumentStateBadge";
 import { DocumentIcon, Icon } from "./Icon";
+import { useLocale, useTranslate } from "./LanguageProvider";
 
 const TYPES: DocumentType[] = [
   "electricity_bill",
@@ -20,26 +21,33 @@ const TYPES: DocumentType[] = [
   "bank_statement",
 ];
 
-const SECTION_TITLES: Record<DocumentType, string> = {
-  electricity_bill: "Electricity bills",
-  gas_bill: "Gas bills",
-  rent_agreement: "Rent agreements",
-  bank_statement: "Bank statements",
-};
-
 function HistoryRow({ entry }: { entry: HistoryEntry }) {
+  const locale = useLocale();
+  const translate = useTranslate();
   const { summary } = entry;
   const type = documentType(entry.type);
-  const label = type ? DOCUMENT_TYPES[type] : "Document";
+  const label = type ? typeLabel(locale, type) : translate("history.document");
   const title = summary?.title || label;
-  const amountLabel = type === "rent_agreement" ? "Monthly rent" :
-    type === "bank_statement" ? "Closing balance" : "Payable";
-  const monthLabel = type === "bank_statement" ? "Statement" : "Bill month";
-  const dateLabel = type === "rent_agreement" ? "Ends" : "Due";
-  const dates = [
-    summary?.billing_month && `${monthLabel} ${formatDate(summary.billing_month, { monthOnly: true })}`,
-    summary?.due_date && `${dateLabel} ${formatDate(summary.due_date)}`,
-  ].filter(Boolean);
+  const amountLabel = type === "rent_agreement" ? translate("history.monthlyRent") :
+    type === "bank_statement" ? translate("history.closingBalance") : translate("history.amountPayable");
+  const monthLabel = type === "bank_statement" ? translate("history.statement") : translate("history.billMonth");
+  const dateLabel = type === "rent_agreement" ? translate("history.ends") : translate("history.due");
+  // Dates stay left-to-right inside an Urdu sentence.
+  const dates: ReactNode[] = [];
+  if (summary?.billing_month) {
+    dates.push(
+      <span key="month">
+        {monthLabel} <bdi dir="ltr">{formatDate(summary.billing_month, { monthOnly: true })}</bdi>
+      </span>,
+    );
+  }
+  if (summary?.due_date) {
+    dates.push(
+      <span key="due">
+        {dateLabel} <bdi dir="ltr">{formatDate(summary.due_date)}</bdi>
+      </span>,
+    );
+  }
 
   return (
     <li>
@@ -53,21 +61,27 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
           {title !== label && <span className="block text-xs text-stone-600">{label}</span>}
         </span>
         <span className="col-start-2 row-start-2 text-xs leading-relaxed text-stone-600 sm:text-sm">
-          {dates.length ? dates.join(" · ") : `Uploaded ${formatDate(entry.created_at.slice(0, 10))}`}
+          {dates.length
+            ? dates.map((node, index) => (
+                <span key={index}>{index > 0 && " · "}{node}</span>
+              ))
+            : translate("history.uploaded", {
+                date: formatDate(entry.created_at.slice(0, 10)),
+              })}
         </span>
         <span className="col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-1.5 sm:col-start-3 sm:row-start-2 sm:justify-end">
           <DocumentStateBadge status={entry.status} />
           {!!summary?.flagged && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950">
-              Please check
+              {translate("history.pleaseCheck")}
             </span>
           )}
         </span>
         {summary?.amount != null && (
           <span className="col-start-3 row-span-2 row-start-1 max-w-[7.5rem] text-right sm:row-span-1 sm:max-w-48">
-            <span className="block break-words text-sm font-bold tabular-nums text-emerald-950 sm:text-base">
+            <bdi dir="ltr" className="block break-words text-sm font-bold tabular-nums text-emerald-950 sm:text-base">
               {formatMoney(summary.amount)}
-            </span>
+            </bdi>
             <span className="block text-xs text-stone-600">{amountLabel}</span>
           </span>
         )}
@@ -76,15 +90,15 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
   );
 }
 
-function historyError(error: unknown): string {
-  if (error instanceof ApiError && error.status === 404) return "History is unavailable on this Kaghaz server.";
-  return errorMessage(error);
+function historyError(error: unknown): MessageKey {
+  if (error instanceof ApiError && error.status === 404) return "history.unavailable";
+  return errorKey(error);
 }
 
 interface SectionState {
   items: HistoryEntry[];
   cursor: number | null;
-  error: string | null;
+  error: MessageKey | null;
   loadingMore: boolean;
 }
 
@@ -101,22 +115,25 @@ function emptySections(): Record<DocumentType, SectionState> {
   };
 }
 
-function documentCount(section: SectionState): string {
-  const count = section.items.length;
-  return `${count}${section.cursor !== null ? "+" : ""} ${count === 1 ? "document" : "documents"}`;
+function documentCount(section: SectionState, translate: (key: "history.countOne" | "history.countMany", values?: Record<string, string | number>) => string): string {
+  const count = `${section.items.length}${section.cursor !== null ? "+" : ""}`;
+  return translate(section.items.length === 1 && section.cursor === null ? "history.countOne" : "history.countMany", { count });
 }
 
 function TryAgain({ onClick }: { onClick: () => void }) {
+  const translate = useTranslate();
   return (
     <button type="button" onClick={onClick} className="mt-2 text-sm font-semibold text-emerald-900 underline">
-      Try again
+      {translate("history.tryAgain")}
     </button>
   );
 }
 
 export function HistoryList() {
+  const locale = useLocale();
+  const translate = useTranslate();
   const [latest, setLatest] = useState<HistoryEntry[]>([]);
-  const [latestError, setLatestError] = useState<string | null>(null);
+  const [latestError, setLatestError] = useState<MessageKey | null>(null);
   const [sections, setSections] = useState<Record<DocumentType, SectionState>>(emptySections);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -183,7 +200,7 @@ export function HistoryList() {
     }
   }
 
-  if (loading) return <p role="status" className="surface p-6 text-stone-600">Loading history…</p>;
+  if (loading) return <p role="status" className="surface p-6 text-stone-600">{translate("history.loading")}</p>;
 
   const latestType = latest.length ? documentType(latest[0].type) : null;
   const ordered = latestType ? [latestType, ...TYPES.filter((type) => type !== latestType)] : TYPES;
@@ -196,8 +213,8 @@ export function HistoryList() {
         <span className="grid size-11 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
           <Icon name="history" />
         </span>
-        <h2 className="text-lg font-semibold text-emerald-950">No documents yet</h2>
-        <Link href="/" className="font-semibold text-emerald-800 underline">Upload a document</Link>
+        <h2 className="text-lg font-semibold text-emerald-950">{translate("history.emptyTitle")}</h2>
+        <Link href="/" className="font-semibold text-emerald-800 underline">{translate("history.emptyLink")}</Link>
       </div>
     );
   }
@@ -205,7 +222,7 @@ export function HistoryList() {
   if (allFailed) {
     return (
       <div className="surface p-6">
-        <p role="alert" className="text-red-900">{latestError}</p>
+        <p role="alert" className="text-red-900">{translate(latestError)}</p>
         <TryAgain onClick={() => setRetry(retry + 1)} />
       </div>
     );
@@ -216,16 +233,16 @@ export function HistoryList() {
       {(latest.length > 0 || latestError) && (
         <section aria-labelledby="latest-heading">
           <div className="mb-3 flex items-baseline justify-between gap-3">
-            <h2 id="latest-heading" className="text-xl font-bold text-emerald-950">Latest</h2>
-            <span className="text-xs font-medium text-stone-600">Newest uploads</span>
+            <h2 id="latest-heading" className="text-xl font-bold text-emerald-950">{translate("history.latest")}</h2>
+            <span className="text-xs font-medium text-stone-600">{translate("history.newestUploads")}</span>
           </div>
           {latestError ? (
             <div className="surface p-6">
-              <p role="alert" className="text-red-900">{latestError}</p>
+              <p role="alert" className="text-red-900">{translate(latestError)}</p>
               <TryAgain onClick={() => setRetry(retry + 1)} />
             </div>
           ) : (
-            <ul aria-label="Latest documents" className="surface divide-y divide-stone-200 px-1">
+            <ul aria-label={translate("history.latest")} className="surface divide-y divide-stone-200 px-1">
               {latest.map((item) => <HistoryRow key={item.id} entry={item} />)}
             </ul>
           )}
@@ -241,17 +258,17 @@ export function HistoryList() {
                 <span className="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-800">
                   <DocumentIcon type={type} />
                 </span>
-                {SECTION_TITLES[type]}
+                {sectionLabel(locale, type)}
               </h2>
-              <span className="shrink-0 text-xs font-medium text-stone-600">{documentCount(section)}</span>
+              <span className="shrink-0 text-xs font-medium text-stone-600">{documentCount(section, translate)}</span>
             </div>
             {section.error ? (
               <div className="surface p-6">
-                <p role="alert" className="text-red-900">{section.error}</p>
+                <p role="alert" className="text-red-900">{translate(section.error)}</p>
                 <TryAgain onClick={() => setRetry(retry + 1)} />
               </div>
             ) : (
-              <ul aria-label={SECTION_TITLES[type]} className="surface divide-y divide-stone-200 px-1">
+              <ul aria-label={sectionLabel(locale, type)} className="surface divide-y divide-stone-200 px-1">
                 {section.items.map((item) => <HistoryRow key={item.id} entry={item} />)}
               </ul>
             )}
@@ -259,7 +276,7 @@ export function HistoryList() {
               <div className="mt-3 text-center">
                 <button type="button" disabled={section.loadingMore} onClick={() => void loadMore(type)}
                   className="rounded-lg border border-emerald-800 bg-white px-5 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-60">
-                  {section.loadingMore ? "Loading…" : "Load more"}
+                  {section.loadingMore ? translate("history.loadingMore") : translate("history.loadMore")}
                 </button>
               </div>
             )}
