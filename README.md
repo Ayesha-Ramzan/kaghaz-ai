@@ -8,6 +8,10 @@ Built on [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx), run un
 - Rent agreements show rent, term, deposit and clauses. Ask a question on the agreement page to see an answer with quoted OCR excerpts where available.
 - Bank statements show balances, printed totals, fee entries and possible monthly payments found within the statement.
 
+## Preview
+
+![Kaghaz AI showing extracted details from its fictional sample electricity bill](docs/images/project-preview.jpg)
+
 ## Run locally
 
 From the repository root, copy the environment templates. Generate a random key with `openssl rand -hex 32` and put it in `PAPERLESS_SECRET_KEY` in `.env` before starting Paperless.
